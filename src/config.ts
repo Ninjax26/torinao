@@ -12,7 +12,18 @@ export type Shot = {
   fullPage: boolean;
   hide: string[];
   redact: string[];
+  // With steps, the shot is a short film instead of a picture.
+  steps?: Step[];
+  format: Format;
+  zoom: boolean;
+  width?: number;
 };
+export type Format = "gif" | "webp";
+export type Step =
+  | { kind: "click"; target: string } | { kind: "hover"; target: string } | { kind: "scroll"; target: string }
+  | { kind: "type"; target: string; text: string }
+  | { kind: "press"; key: string }
+  | { kind: "wait"; for: string | number };
 export type Theme = "light" | "dark";
 export type Size = { width: number; height: number };
 export const DEVICES = { desktop: { width: 1280, height: 800 }, tablet: { width: 820, height: 1180 }, phone: { width: 390, height: 844 } };
@@ -33,14 +44,13 @@ export type Config = {
 export class ConfigError extends Error {}
 
 const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "readme", "shots"];
-const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact"];
+const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "steps", "format", "zoom", "width"];
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function known(raw: Raw, allowed: string[], where: string) {
   for (const key of Object.keys(raw)) {
-    if (key === "steps") throw new ConfigError(`${where}: "steps" (GIFs) are not supported yet.`);
     if (!allowed.includes(key)) throw new ConfigError(`${where}: unknown setting "${key}". Known settings: ${allowed.join(", ")}.`);
   }
 }
@@ -55,6 +65,23 @@ function number(value: unknown, where: string, min: number, max: number): number
 function list(value: unknown, where: string): string[] {
   if (!Array.isArray(value)) throw new ConfigError(`${where} must be a list.`);
   return value.map((item, i) => text(item, `${where} item ${i + 1}`));
+}
+function steps(value: unknown, where: string): Step[] {
+  if (!Array.isArray(value) || !value.length) throw new ConfigError(`${where} must be a list with at least one step.`);
+  return value.map((item, i): Step => {
+    const at = `${where} ${i + 1}`;
+    if (!isObject(item) || Object.keys(item).length !== 1) throw new ConfigError(`${at} must be one action, such as click: "Sign in".`);
+    const [kind, what] = Object.entries(item)[0];
+    if (kind === "click" || kind === "hover" || kind === "scroll") return { kind, target: text(what, `${at}: ${kind}`) } as Step;
+    if (kind === "press") return { kind, key: text(what, `${at}: press`) };
+    if (kind === "wait") return { kind, for: typeof what === "number" ? number(what, `${at}: wait`, 1, 10_000) : text(what, `${at}: wait`) };
+    if (kind === "type") {
+      if (!isObject(what)) throw new ConfigError(`${at}: type needs into and text, such as type: { into: "Email", text: "me@example.com" }.`);
+      known(what, ["into", "text"], `${at}: type`);
+      return { kind, target: text(what.into, `${at}: into`), text: text(what.text, `${at}: text`) };
+    }
+    throw new ConfigError(`${at}: "${kind}" is not an action. Use click, type, press, hover, scroll or wait.`);
+  });
 }
 function themes(value: unknown, where: string): Theme[] {
   const items = list(value, where);
@@ -111,9 +138,15 @@ export function parseConfig(source: string): Config {
     if (item.fullPage !== undefined && typeof item.fullPage !== "boolean") throw new ConfigError(`${where}: fullPage must be true or false.`);
     if (item.fullPage && item.selector !== undefined) throw new ConfigError(`${where}: use fullPage or selector, not both.`);
     if (item.devices !== undefined && item.viewport !== undefined) throw new ConfigError(`${where}: use devices or viewport, not both.`);
+    const film = item.steps === undefined ? undefined : steps(item.steps, `${where}: step`);
+    for (const key of film ? ["selector", "fullPage"] : ["format", "zoom", "width"]) if (item[key] !== undefined) throw new ConfigError(`${where}: ${key} ${film ? "cannot be used with" : "needs"} steps.`);
+    if (item.format !== undefined && item.format !== "gif" && item.format !== "webp") throw new ConfigError(`${where}: format must be gif or webp.`);
+    if (item.zoom !== undefined && typeof item.zoom !== "boolean") throw new ConfigError(`${where}: zoom must be true or false.`);
     return {
       name, page,
-      alt: item.alt === undefined ? `Screenshot of ${name.replace(/[-_]+/g, " ")}` : text(item.alt, `${where}: alt`),
+      steps: film, format: item.format === "webp" ? "webp" : "gif", zoom: item.zoom === true,
+      width: item.width === undefined ? undefined : Math.round(number(item.width, `${where}: width`, 100, 2000)),
+      alt: item.alt === undefined ? `${film ? "Demo" : "Screenshot"} of ${name.replace(/[-_]+/g, " ")}` : text(item.alt, `${where}: alt`),
       themes: item.themes === undefined ? defaults.themes : themes(item.themes, `${where}: themes`),
       // A shot's own setting wins, whichever of the two it uses.
       devices: item.viewport !== undefined ? ["desktop"] : item.devices === undefined ? defaults.devices : devices(item.devices, `${where}: devices`),
@@ -144,7 +177,7 @@ export type Variant = { theme: Theme; device: Device; size: Size; file: string }
 // One shot can give several pictures. Only what varies is added to the name: home-phone-dark.png
 export const variants = (shot: Shot): Variant[] => shot.devices.flatMap(device => shot.themes.map(theme => ({
   theme, device, size: shot.viewport ?? DEVICES[device],
-  file: `${[shot.name, shot.devices.length > 1 && device, shot.themes.length > 1 && theme].filter(Boolean).join("-")}.png`,
+  file: `${[shot.name, shot.devices.length > 1 && device, shot.themes.length > 1 && theme].filter(Boolean).join("-")}.${shot.steps ? shot.format : "png"}`,
 })));
 export const fileNames = (shot: Shot) => variants(shot).map(variant => variant.file);
 

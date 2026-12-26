@@ -1,0 +1,15 @@
+# Torinao films its own demo.
+start: PORT=4555 node test/desk-app.mjs
+url: http://localhost:4555
+viewport: 800x500
+redact: [".email"]
+shots:
+  - name: demo
+    alt: A cursor types a customer's name, finds a refund and finishes the case
+    format: webp
+    zoom: true
+    steps:
+      - type: { into: Customer, text: Ada Lovelace }
+      - click: Find refund
+      - wait: Refund ready
+      - click: Finish the case

@@ -13,10 +13,10 @@ const HELP = `torinao: your README screenshots, always up to date.
   -c, --config <file>   Use another file instead of shots.yml
   -h, --help            Show this help`;
 
-const reasons = { same: "same", new: "new", size: "changed (size)", pixels: "changed" };
+const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
 function line(result: Result) {
   const share = result.reason === "pixels" ? `  ${(result.share * 100).toFixed(2)}% different` : "";
-  return `  ${reasons[result.reason].padEnd(15)} ${result.file}${share}${result.steady ? "" : "  (never stopped moving; try hide)"}`;
+  return `  ${reasons[result.reason].padEnd(15)} ${result.file}${share}${result.steady ? "" : "  (never stopped moving; try hide)"}${result.unredacted.map(item => `\n  WARNING: redact "${item}" matched nothing, so nothing was covered`).join("")}`;
 }
 
 async function main() {

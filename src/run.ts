@@ -4,10 +4,11 @@ import { chromium } from "playwright";
 import { capture } from "./capture.js";
 import { compare, type Change } from "./compare.js";
 import { variants, type Config } from "./config.js";
+import { compareFilms } from "./film.js";
 import { startApp } from "./server.js";
 import { current, differs, readTakenOn, writeTakenOn, type TakenOn } from "./taken-on.js";
 
-export type Result = { file: string; steady: boolean } & Change;
+export type Result = { file: string; steady: boolean; unredacted: string[] } & Change;
 
 // root is the folder shots.yml is in. With write off, nothing on disk changes.
 export async function run(config: Config, root: string, { write = true, onResult = (_: Result) => {}, onReuse = () => {}, onMoved = (_before: TakenOn, _now: TakenOn) => {} } = {}): Promise<Result[]> {
@@ -24,16 +25,22 @@ export async function run(config: Config, root: string, { write = true, onResult
       if (moved) onMoved(before!, now);
       for (const shot of config.shots) for (const variant of variants(shot)) {
         const file = join(config.out, variant.file), path = resolve(root, file);
-        const { png, steady } = await capture(browser, config, shot, variant)
+        const { data, steady, unredacted } = await capture(browser, config, shot, variant)
           .catch((error: Error) => { throw new Error(`Shot "${shot.name}" (${variant.file}): ${error.message}`); });
-        const change = compare(await readFile(path).catch(() => null), png, config.tolerance);
+        const old = await readFile(path).catch(() => null);
+        let change: Change;
+        if (!shot.steps || !old || old.equals(data)) change = compare(old, data, config.tolerance);
+        else {
+          const share = await compareFilms(browser, old, data, shot.format);
+          change = share === null ? { changed: true, share: 1, reason: "size" } : { changed: share > config.tolerance, share, reason: share > config.tolerance ? "pixels" : "same" };
+        }
         // On a new system every picture is replaced, so the set never mixes two of them.
         if (write && (change.changed || moved)) {
           await mkdir(dirname(path), { recursive: true });
-          await writeFile(`${path}.tmp`, png);
+          await writeFile(`${path}.tmp`, data);
           await rename(`${path}.tmp`, path);
         }
-        const result = { file, steady, ...change };
+        const result = { file, steady, unredacted, ...change };
         results.push(result); onResult(result);
       }
       if (write && (moved || !before)) await writeTakenOn(folder, now);

@@ -32,6 +32,10 @@ test("mistakes are explained", () => {
   fails(base + "  - name: a\n    devices: [watch]", /not a device/);
   fails("devices: [phone]\nviewport: 900x900\n" + base + "  - name: a", /not both/);
   fails(base + "  - name: a\n    colour: red", /unknown setting "colour"/);
-  fails(base + "  - name: a\n    steps: []", /not supported yet/);
+  fails(base + "  - name: a\n    steps: []", /at least one step/);
+  fails(base + "  - name: a\n    steps: [{ jump: high }]", /"jump" is not an action/);
+  fails(base + "  - name: a\n    steps: [{ type: hello }]", /needs into and text/);
+  fails(base + "  - name: a\n    zoom: true", /needs steps/);
+  fails(base + "  - name: a\n    fullPage: true\n    steps: [{ wait: 100 }]", /cannot be used with steps/);
   fails(base + "  - name: a\n    themes: [light, dark]\n  - name: a-dark", /both be saved/);
 });

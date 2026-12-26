@@ -1,6 +1,6 @@
 {
   "name": "torinao",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Your README screenshots, always up to date.",
   "type": "module",
   "bin": {
@@ -26,6 +26,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "gifenc": "^1.0.3",
     "pixelmatch": "^7.1.0",
     "playwright": "^1.60.0",
     "pngjs": "^7.0.0",

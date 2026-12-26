@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, before, test } from "node:test";
+import { parseConfig } from "../dist/config.js";
+import { toFrames } from "../dist/frames.js";
+import { run } from "../dist/run.js";
+
+const app = fileURLToPath(new URL("./desk-app.mjs", import.meta.url));
+let root, port;
+before(async () => {
+  root = await mkdtemp(join(tmpdir(), "torinao-"));
+  port = await new Promise(resolve => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+});
+after(() => rm(root, { recursive: true, force: true }));
+const config = (extra = "", name = "Ada", steps = "") => parseConfig(`start: PORT=${port} node ${app}
+url: http://localhost:${port}
+viewport: 800x500
+redact: [".email"]
+shots:
+  - name: refund
+${extra}    steps:
+${steps || `      - type: { into: Customer, text: ${name} }
+      - click: Find refund
+      - wait: Refund ready
+      - click: Finish the case
+      - wait: All done`}`);
+
+for (const format of ["gif", "webp"]) test(`a ${format} film is the same every time, and notices a real change`, async () => {
+  const extra = `    format: ${format}\n    zoom: ${format === "webp"}\n`;
+  const [first] = await run(config(extra), root);
+  assert.equal(first.file, `docs/shots/refund.${format}`); assert.deepEqual(first.unredacted, []);
+  const saved = await readFile(join(root, first.file));
+  assert.equal(saved.subarray(0, 4).toString(), format === "gif" ? "GIF8" : "RIFF");
+  assert.ok(saved.length < 1_500_000, `${saved.length} bytes`);
+  for (let i = 0; i < 3; i++) { const [again] = await run(config(extra), root); assert.deepEqual([again.changed, again.share], [false, 0]); }
+  const [other] = await run(config(extra, "Bob"), root, { write: false });
+  assert.ok(other.changed);
+});
+test("a step that cannot be done says which one", async () => {
+  await assert.rejects(run(config("", "", "      - click: Find refund\n      - click: Launch rocket"), root), /Shot "refund".*step 2 \(click: Launch rocket\): could not find/);
+});
+test("the camera stays inside the page and the cursor ends on its target", () => {
+  const frames = toFrames([{ kind: "hold", scene: 0, ms: 500 }, { kind: "hold", scene: 0, ms: 500 }, { kind: "look", scene: 0, at: { x: 790, y: 5 } }, { kind: "travel", scene: 0, to: { x: 790, y: 5 } }, { kind: "press", scene: 0 }], { width: 800, height: 500 }, false);
+  assert.equal(frames[0].ms, 1000);
+  assert.deepEqual(frames.at(-1).cursor, { x: 790, y: 5 });
+  for (const { camera } of frames) { assert.ok(camera.x + 400 / camera.zoom <= 800.001); assert.ok(camera.y - 250 / camera.zoom >= -.001); }
+});

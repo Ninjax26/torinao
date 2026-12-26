@@ -1,0 +1,132 @@
+import type { Locator } from "playwright";
+import type { Shot, Step, Variant } from "./config.js";
+import type { Stage } from "./stage.js";
+
+export type Point = { x: number; y: number };
+// What happens in the film, in order. "scene" is the index of a picture of the page.
+export type Move =
+  | { kind: "hold"; scene: number; ms: number }
+  | { kind: "travel"; scene: number; to: Point }
+  | { kind: "press"; scene: number }
+  | { kind: "look"; scene: number; at: Point | null };
+
+const SELECTOR = /^[.#[]/;
+const describe = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
+
+// Finds what the step names: a CSS selector if it starts like one, otherwise words on the page.
+async function find(stage: Stage, target: string, field = false): Promise<Locator> {
+  const { page } = stage;
+  const tries = SELECTOR.test(target) ? [page.locator(target)] : field
+    ? [page.getByLabel(target), page.getByPlaceholder(target), page.getByRole("textbox", { name: target })]
+    : [...(["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const).flatMap(role => [page.getByRole(role, { name: target, exact: true }), page.getByRole(role, { name: target })]), page.getByLabel(target), page.getByText(target)];
+  for (const locator of tries) {
+    const all = await locator.all();
+    for (const item of all) if (await item.isVisible()) return item;
+  }
+  throw new Error(`could not find "${target}" on the page.`);
+}
+
+export async function record(stage: Stage, shot: Shot, { size }: Variant): Promise<{ scenes: Buffer[]; moves: Move[]; steady: boolean }> {
+  const { page } = stage;
+  const scenes: Buffer[] = [], moves: Move[] = [];
+  let steady = true, clock = 10_000;
+
+  const scene = async () => {
+    const picture = await stage.take();
+    steady &&= picture.steady;
+    if (!scenes.at(-1)?.equals(picture.png)) scenes.push(picture.png);
+    return scenes.length - 1;
+  };
+  // Every step starts at the same moment on the page's clock, however long the one before took.
+  const nextMoment = async () => { clock += 30_000; await stage.jumpTo(clock); };
+
+  // Scrolls the way a person would, in a few eased stops, when the target is out of view.
+  const reach = async (item: Locator, centre = false) => {
+    const box = await item.boundingBox();
+    if (!box) throw new Error("it has no size on the page.");
+    const margin = Math.min(80, size.height / 6);
+    if (centre || box.y < margin || box.y + box.height > size.height - margin) {
+      const { from, to } = await page.evaluate(({ y, height }) => {
+        const top = window.scrollY, most = document.documentElement.scrollHeight - window.innerHeight;
+        return { from: top, to: Math.max(0, Math.min(most, top + y - Math.max(0, (window.innerHeight - height) / 2))) };
+      }, { y: box.y, height: Math.min(box.height, size.height) });
+      const stops = Math.abs(to - from) < 4 ? 0 : 9;
+      for (let i = 1; i <= stops; i++) {
+        const t = i / stops, eased = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+        await page.evaluate(y => window.scrollTo({ top: y, behavior: "instant" }), Math.round(from + (to - from) * eased));
+        if (i === stops) await stage.settle(400); else await stage.step(50);
+        moves.push({ kind: "hold", scene: await scene(), ms: 60 });
+      }
+      await item.scrollIntoViewIfNeeded();
+    }
+    const at = await item.boundingBox();
+    if (!at) throw new Error("it has no size on the page.");
+    return { x: Math.round(at.x + at.width / 2), y: Math.round(at.y + at.height / 2) };
+  };
+  const goTo = async (item: Locator) => {
+    const at = await reach(item), before = await scene();
+    if (shot.zoom) moves.push({ kind: "look", scene: before, at });
+    moves.push({ kind: "travel", scene: before, to: at });
+    await page.mouse.move(at.x, at.y);
+    await stage.settle(200);
+    moves.push({ kind: "hold", scene: await scene(), ms: 250 });
+  };
+  const after = async (ms: number) => {
+    await stage.settle(600, 2);
+    const now = await scene();
+    if (shot.zoom) moves.push({ kind: "look", scene: now, at: null });
+    moves.push({ kind: "hold", scene: now, ms });
+  };
+
+  moves.push({ kind: "hold", scene: await scene(), ms: 900 });
+  for (const [index, step] of shot.steps!.entries()) {
+    try {
+      await nextMoment();
+      if (step.kind === "click") {
+        const item = await find(stage, step.target);
+        await goTo(item);
+        moves.push({ kind: "press", scene: scenes.length - 1 });
+        await item.click({ timeout: 10_000 });
+        await after(900);
+      } else if (step.kind === "hover") {
+        await goTo(await find(stage, step.target));
+        await after(900);
+      } else if (step.kind === "type") {
+        const item = await find(stage, step.target, true);
+        await goTo(item);
+        moves.push({ kind: "press", scene: scenes.length - 1 });
+        await item.click({ timeout: 10_000 });
+        // Long texts are typed a few letters at a time, so the film stays short.
+        const letters = [...step.text], chunk = Math.max(1, Math.ceil(letters.length / 24));
+        for (let i = 0; i < letters.length; i += chunk) {
+          await page.keyboard.type(letters.slice(i, i + chunk).join(""));
+          await stage.step(50);
+          moves.push({ kind: "hold", scene: await scene(), ms: 70 });
+        }
+        await after(500);
+      } else if (step.kind === "press") {
+        await page.keyboard.press(step.key);
+        await after(900);
+      } else if (step.kind === "scroll") {
+        await reach(await find(stage, step.target), true);
+        await after(900);
+      } else if (typeof step.for === "number") {
+        await stage.settle(Math.min(step.for, 10_000));
+        moves.push({ kind: "hold", scene: await scene(), ms: step.for });
+      } else {
+        const end = Date.now() + 20_000;
+        for (;;) {
+          if (await find(stage, step.for).then(() => true, () => false)) break;
+          if (Date.now() > end) throw new Error(`waited 20 seconds, but "${step.for}" did not appear.`);
+          await page.clock.runFor(100);
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        // The waiting itself is cut from the film.
+        await nextMoment();
+        await after(900);
+      }
+    } catch (error) { throw new Error(`step ${index + 1} (${describe(step)}): ${(error as Error).message}`); }
+  }
+  moves.push({ kind: "hold", scene: scenes.length - 1, ms: 1600 });
+  return { scenes, moves, steady };
+}
