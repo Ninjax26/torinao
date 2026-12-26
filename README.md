@@ -202,9 +202,10 @@ connects only after you press Enter. The window's profile, with the login in it,
 |---|---|
 | Passwords, tokens, API keys, login cookies | Names, messages and other text on the pages you used |
 | Email addresses, replaced with `person1@example.com` | Pictures and PDFs your app loaded, as they are |
+| Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Phone numbers, postal addresses and short codes |
 
 **Before you commit:** anyone who can read your repository can read that file and see the film. No automatic
-cleaning finds everything, so read the file first. The safest way is to record with a demo account that holds
+cleaning finds everything: when only the look of a key gives it away, about 1 in 50 to 1 in 100 is missed. So read the file first. The safest way is to record with a demo account that holds
 nothing private. `redact` covers parts of the film, but the text is still in the file.
 
 ## Why the pictures stay the same

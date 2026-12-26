@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { Book } from "../dist/answers.js";
-import { Cleaner, REMOVED } from "../dist/clean.js";
+import { Cleaner, isCode, REMOVED } from "../dist/clean.js";
 import { chromium } from "playwright";
 import { parseConfig, variants } from "../dist/config.js";
 import { recordShot } from "../dist/record-command.js";
@@ -85,6 +86,18 @@ test("secrets are removed, and ordinary words are not", () => {
   }
   cleaner.secret("cookie-only-the-server-reads"); assert.equal(cleaner.sweep('{"x":"cookie-only-the-server-reads","y":"a8f7s6d5f4g3h2j1k0"}'), `{"x":"${REMOVED}","y":"${REMOVED}"}`);
   const twice = cleaner.json(JSON.stringify(out)); assert.equal(twice, JSON.stringify(out));
+});
+test("codes are found by how they look, and get the same stand-in everywhere", () => {
+  const cleaner = new Cleaner(), id = "x7Kp2mQ9vT4sLw8RbN3z", out = cleaner.value({ bearer: "abc-def", csrf: "short1", passwordHash: "h", id, link: `https://app.test/items/${id}?token=t1&page=2`, key: "q9w8e7r6t5y4u3i2o1p0", hook: `https://hooks.slack.com/services/T0/B0/${id}`, file: "https://s3.test/a.pdf?X-Amz-Signature=5f6e" });
+  assert.deepEqual([out.bearer, out.csrf, out.passwordHash], [REMOVED, REMOVED, REMOVED]); assert.match(out.id, /^torinao-[a-z]{10}$/);
+  assert.deepEqual([out.link, out.hook], [`https://app.test/items/${out.id}?token=${REMOVED}&page=2`, `https://hooks.slack.com/services/T0/B0/${out.id}`]); assert.equal(out.file, `https://s3.test/a.pdf?X-Amz-Signature=${REMOVED}`); assert.match(out.key, /^torinao-/);
+  assert.equal(new Cleaner().url(`https://app.test/items/${id}`), `https://app.test/items/${out.id}`); assert.equal(cleaner.json(JSON.stringify(out)), JSON.stringify(out));
+  for (const plain of ["gpt-4o-mini-2024-07-18", "claude-3-5-sonnet-20241022", "introductionToComputerScience101", "home-page-variant-2024", "2024-12-27T10:00:00.000Z", "8c5b1a3e-1111-4222-8333-444455556666", "1234567890123456", "internationalisation", "/assets/index-a1B2c3D4e5F6g7H8.js", "M10 5c0-4-3-7-7-7h-8v16h8c4 0 7-3 7-7", "firebase:authUser:AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q:[DEFAULT]", `data:image/png;base64,${"iVBORw0KGgoAAAANSUhEUg1".repeat(12)}`, "iVBORw0KGgoAAAANSUhEUg1/+".repeat(12), "user_profile_settings_page_v2", "isIPv4MappedAddress", "startSegmentHTML2", "getPayloadLength64", "isInHookUserCodeInDev", "sort=updated_at&page=12"]) assert.equal(cleaner.value(plain), plain);
+});
+test("nearly every random key is recognised", () => {
+  for (const make of [() => randomBytes(16).toString("hex"), () => randomBytes(32).toString("base64url"), () => randomBytes(15).toString("base64url").replace(/[-_]/g, "x"), () => randomBytes(16).toString("base64url")]) {
+    const missed = Array.from({ length: 2000 }, make).filter(key => !isCode(key)); assert.ok(missed.length < 60, `${missed.length} of 2000, such as ${missed[0]}`);
+  }
 });
 test("the same question gets its own answer, and asking again gets the next one", () => {
   const answer = (body, extra = {}) => ({ method: "GET", url: "http://a/s", status: 200, type: "", body, ...extra });

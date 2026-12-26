@@ -28,18 +28,32 @@ export class Window {
   }
 
   static async open(url: string, { width, height }: { width: number; height: number }, headless = false): Promise<Window> {
-    const installed = headless ? undefined : INSTALLED.find(path => existsSync(path)), profile = await mkdtemp(join(tmpdir(), "torinao-window-")), port = await freePort();
+    // Ubuntu can restrict user namespaces for browsers outside its system profiles.
+    // Prefer system Chrome there even for headless recorder tests.
+    const installed = !headless || process.platform === "linux" ? INSTALLED.find(path => existsSync(path)) : undefined;
+    const profile = await mkdtemp(join(tmpdir(), "torinao-window-")), port = await freePort();
     const child = spawn(installed ?? chromium.executablePath(), [
       `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height + 90}`,
       ...(installed ? [] : ["--use-mock-keychain", "--password-store=basic"]), ...(headless ? ["--headless=new"] : []), ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), url,
-    ], { stdio: "ignore" });
-    let failed = false; child.once("error", () => { failed = true; });
-    for (let i = 0; i < 300 && !failed && child.exitCode === null; i++) {
-      if (await fetch(`http://127.0.0.1:${port}/json/version`).then(response => response.ok, () => false)) return new Window(child, profile, port);
+    ], { stdio: ["ignore", "ignore", "pipe"] });
+    // Never print raw browser output. It can contain the recording URL or profile path.
+    let failure = "", diagnostic = "";
+    const diagnose = (chunk: Buffer) => {
+      if (/No usable sandbox|Failed to move to new namespace/i.test(chunk.toString())) diagnostic = "sandbox unavailable";
+    };
+    child.stderr.on("data", diagnose);
+    child.once("error", (error: NodeJS.ErrnoException) => { failure = error.code ?? "spawn failed"; });
+    for (let i = 0; i < 300 && !failure && child.exitCode === null && !child.signalCode; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/json/version`).then(response => response.ok, () => false)) {
+        child.stderr.off("data", diagnose);
+        child.stderr.resume();
+        return new Window(child, profile, port);
+      }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
+    const reason = failure || diagnostic || child.signalCode || (child.exitCode === null ? "startup timed out" : `exit ${child.exitCode}`);
     child.kill("SIGKILL"); await rm(profile, { recursive: true, force: true });
-    throw new Error("The browser window could not be opened.");
+    throw new Error(`The browser window could not be opened. ${installed ? "System Chrome" : "Playwright Chromium"} on ${process.platform}: ${reason}.`);
   }
   async attach(): Promise<Browser> { return this.browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`); }
   async close() {
