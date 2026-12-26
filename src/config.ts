@@ -1,0 +1,155 @@
+import { readFile } from "node:fs/promises";
+import { parse } from "yaml";
+
+export type Shot = {
+  name: string;
+  page: string;
+  alt: string;
+  themes: Theme[];
+  devices: Device[];
+  viewport?: Size;
+  selector?: string;
+  fullPage: boolean;
+  hide: string[];
+  redact: string[];
+};
+export type Theme = "light" | "dark";
+export type Size = { width: number; height: number };
+export const DEVICES = { desktop: { width: 1280, height: 800 }, tablet: { width: 820, height: 1180 }, phone: { width: 390, height: 844 } };
+export type Device = keyof typeof DEVICES;
+export type Config = {
+  start?: string;
+  url: string;
+  out: string;
+  readme: string | null;
+  scale: number;
+  date: string;
+  localStorage: Record<string, string>;
+  tolerance: number;
+  shots: Shot[];
+};
+
+// Mistakes in shots.yml are reported in plain words, with the shot they belong to.
+export class ConfigError extends Error {}
+
+const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "readme", "shots"];
+const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact"];
+
+type Raw = Record<string, unknown>;
+const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function known(raw: Raw, allowed: string[], where: string) {
+  for (const key of Object.keys(raw)) {
+    if (key === "steps") throw new ConfigError(`${where}: "steps" (GIFs) are not supported yet.`);
+    if (!allowed.includes(key)) throw new ConfigError(`${where}: unknown setting "${key}". Known settings: ${allowed.join(", ")}.`);
+  }
+}
+function text(value: unknown, where: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new ConfigError(`${where} must be text.`);
+  return value;
+}
+function number(value: unknown, where: string, min: number, max: number): number {
+  if (typeof value !== "number" || !(value >= min && value <= max)) throw new ConfigError(`${where} must be a number from ${min} to ${max}.`);
+  return value;
+}
+function list(value: unknown, where: string): string[] {
+  if (!Array.isArray(value)) throw new ConfigError(`${where} must be a list.`);
+  return value.map((item, i) => text(item, `${where} item ${i + 1}`));
+}
+function themes(value: unknown, where: string): Theme[] {
+  const items = list(value, where);
+  if (!items.length) throw new ConfigError(`${where} is empty.`);
+  for (const item of items) if (item !== "light" && item !== "dark") throw new ConfigError(`${where}: "${item}" is not a theme. Use light or dark.`);
+  return [...new Set(items)] as Theme[];
+}
+function devices(value: unknown, where: string): Device[] {
+  const items = list(value, where);
+  if (!items.length) throw new ConfigError(`${where} is empty.`);
+  for (const item of items) if (!Object.hasOwn(DEVICES, item)) throw new ConfigError(`${where}: "${item}" is not a device. Use ${Object.keys(DEVICES).join(", ")}.`);
+  return [...new Set(items)] as Device[];
+}
+function viewport(value: unknown, where: string) {
+  const match = typeof value === "string" ? /^(\d+)x(\d+)$/.exec(value) : null;
+  if (!match) throw new ConfigError(`${where} must look like 1280x800.`);
+  return { width: number(Number(match[1]), `${where} width`, 100, 5000), height: number(Number(match[2]), `${where} height`, 100, 5000) };
+}
+
+export function parseConfig(source: string): Config {
+  let raw: unknown;
+  try { raw = parse(source); } catch (error) { throw new ConfigError(`shots.yml is not valid YAML. ${(error as Error).message}`); }
+  if (!isObject(raw)) throw new ConfigError("shots.yml is empty.");
+  known(raw, TOP, "shots.yml");
+
+  const url = text(raw.url, "url");
+  if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) throw new ConfigError("url must start with http:// or https://.");
+  const date = raw.date === undefined ? "2025-01-15T10:00:00Z" : raw.date instanceof Date ? raw.date.toISOString() : text(raw.date, "date");
+  if (Number.isNaN(Date.parse(date))) throw new ConfigError(`date "${date}" is not a date.`);
+  const storage = raw.localStorage ?? {};
+  if (!isObject(storage)) throw new ConfigError("localStorage must be a list of key: value pairs.");
+  if (!Array.isArray(raw.shots) || !raw.shots.length) throw new ConfigError("shots.yml needs at least one shot under shots.");
+
+  const defaults = {
+    themes: raw.themes === undefined ? ["light" as const] : themes(raw.themes, "themes"),
+    devices: raw.devices === undefined ? ["desktop" as const] : devices(raw.devices, "devices"),
+    viewport: raw.viewport === undefined ? undefined : viewport(raw.viewport, "viewport"),
+    hide: raw.hide === undefined ? [] : list(raw.hide, "hide"),
+    redact: raw.redact === undefined ? [] : list(raw.redact, "redact"),
+  };
+  if (raw.devices !== undefined && raw.viewport !== undefined) throw new ConfigError("Use devices or viewport, not both.");
+  const names = new Set<string>();
+  const shots = raw.shots.map((item, i): Shot => {
+    if (!isObject(item)) throw new ConfigError(`Shot ${i + 1} must have a name and a page.`);
+    const name = text(item.name, `Shot ${i + 1}: name`);
+    const where = `Shot "${name}"`;
+    known(item, SHOT, where);
+    // The name becomes a file name, so it can never point outside the output folder.
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(name)) throw new ConfigError(`${where}: use only letters, numbers, - and _ in the name.`);
+    if (names.has(name.toLowerCase())) throw new ConfigError(`${where} appears twice.`);
+    names.add(name.toLowerCase());
+    const page = text(item.page ?? "/", `${where}: page`);
+    if (!page.startsWith("/") || new URL(page, url).origin !== new URL(url).origin) throw new ConfigError(`${where}: page must be a path such as /pricing.`);
+    if (item.fullPage !== undefined && typeof item.fullPage !== "boolean") throw new ConfigError(`${where}: fullPage must be true or false.`);
+    if (item.fullPage && item.selector !== undefined) throw new ConfigError(`${where}: use fullPage or selector, not both.`);
+    if (item.devices !== undefined && item.viewport !== undefined) throw new ConfigError(`${where}: use devices or viewport, not both.`);
+    return {
+      name, page,
+      alt: item.alt === undefined ? `Screenshot of ${name.replace(/[-_]+/g, " ")}` : text(item.alt, `${where}: alt`),
+      themes: item.themes === undefined ? defaults.themes : themes(item.themes, `${where}: themes`),
+      // A shot's own setting wins, whichever of the two it uses.
+      devices: item.viewport !== undefined ? ["desktop"] : item.devices === undefined ? defaults.devices : devices(item.devices, `${where}: devices`),
+      viewport: item.viewport !== undefined ? viewport(item.viewport, `${where}: viewport`) : item.devices === undefined ? defaults.viewport : undefined,
+      selector: item.selector === undefined ? undefined : text(item.selector, `${where}: selector`),
+      fullPage: item.fullPage === true,
+      hide: [...defaults.hide, ...(item.hide === undefined ? [] : list(item.hide, `${where}: hide`))],
+      redact: [...defaults.redact, ...(item.redact === undefined ? [] : list(item.redact, `${where}: redact`))],
+    };
+  });
+  // "home" in dark is saved as home-dark, so another shot may not already have that name.
+  const files = shots.flatMap(fileNames);
+  const clash = files.find((file, i) => files.findIndex(other => other.toLowerCase() === file.toLowerCase()) !== i);
+  if (clash) throw new ConfigError(`Two shots would both be saved as ${clash}. Rename one.`);
+
+  return {
+    start: raw.start === undefined ? undefined : text(raw.start, "start"),
+    url, date, shots,
+    readme: raw.readme === undefined ? "README.md" : raw.readme === false ? null : text(raw.readme, "readme"),
+    out: raw.out === undefined ? "docs/shots" : text(raw.out, "out"),
+    scale: raw.scale === undefined ? 2 : number(raw.scale, "scale", 1, 4),
+    localStorage: Object.fromEntries(Object.entries(storage).map(([key, value]) => [key, String(value)])),
+    tolerance: raw.tolerance === undefined ? 0.0002 : number(raw.tolerance, "tolerance", 0, 1),
+  };
+}
+
+export type Variant = { theme: Theme; device: Device; size: Size; file: string };
+// One shot can give several pictures. Only what varies is added to the name: home-phone-dark.png
+export const variants = (shot: Shot): Variant[] => shot.devices.flatMap(device => shot.themes.map(theme => ({
+  theme, device, size: shot.viewport ?? DEVICES[device],
+  file: `${[shot.name, shot.devices.length > 1 && device, shot.themes.length > 1 && theme].filter(Boolean).join("-")}.png`,
+})));
+export const fileNames = (shot: Shot) => variants(shot).map(variant => variant.file);
+
+export async function loadConfig(path: string): Promise<Config> {
+  let source: string;
+  try { source = await readFile(path, "utf8"); } catch { throw new ConfigError(`Could not find ${path}.`); }
+  return parseConfig(source);
+}

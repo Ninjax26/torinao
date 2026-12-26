@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseConfig, fileNames } from "../dist/config.js";
+
+const base = "url: http://localhost:3000\nshots:\n";
+const fails = (source, message) => assert.throws(() => parseConfig(source), message);
+
+test("a small file gets sensible defaults", () => {
+  const config = parseConfig(base + "  - name: home");
+  assert.equal(config.shots[0].page, "/");
+  assert.equal(config.out, "docs/shots");
+  assert.deepEqual(fileNames(config.shots[0]), ["home.png"]);
+});
+test("two themes give two files", () => {
+  assert.deepEqual(fileNames(parseConfig("themes: [light, dark]\n" + base + "  - name: home").shots[0]), ["home-light.png", "home-dark.png"]);
+});
+test("devices and themes combine, and a shot's own size wins", () => {
+  const [home, wide] = parseConfig("devices: [desktop, phone]\nthemes: [light, dark]\n" + base + "  - name: home\n  - name: wide\n    viewport: 1600x900\n    themes: [dark]").shots;
+  assert.deepEqual(fileNames(home), ["home-desktop-light.png", "home-desktop-dark.png", "home-phone-light.png", "home-phone-dark.png"]);
+  assert.deepEqual(fileNames(wide), ["wide.png"]);
+  assert.deepEqual(wide.viewport, { width: 1600, height: 900 });
+});
+test("mistakes are explained", () => {
+  fails("", /empty/);
+  fails("shots:\n  - name: a", /url must be text/);
+  fails("url: ftp://x\nshots:\n  - name: a", /http/);
+  fails(base + "  - name: ../../etc", /only letters/);
+  fails(base + "  - name: a\n  - name: A", /twice/);
+  fails(base + "  - name: a\n    page: //evil.example/", /path/);
+  fails(base + "  - name: a\n    page: https://evil.example/", /path/);
+  fails(base + "  - name: a\n    themes: [blue]", /not a theme/);
+  fails(base + "  - name: a\n    devices: [watch]", /not a device/);
+  fails("devices: [phone]\nviewport: 900x900\n" + base + "  - name: a", /not both/);
+  fails(base + "  - name: a\n    colour: red", /unknown setting "colour"/);
+  fails(base + "  - name: a\n    steps: []", /not supported yet/);
+  fails(base + "  - name: a\n    themes: [light, dark]\n  - name: a-dark", /both be saved/);
+});

@@ -1,0 +1,76 @@
+# torinao
+
+**Your UI changes. Your screenshots follow.**
+
+*Torinaoshi* (撮り直し) is Japanese for retaking a photo. Torinao does it for your README: describe each
+screenshot once, and it retakes the ones that changed.
+
+> Early version. Not on npm yet. Screenshots work; GIFs and the GitHub Action come next.
+
+## Use it
+
+Add `shots.yml` to your project:
+
+```yaml
+start: npm run dev
+url: http://localhost:3000
+themes: [light, dark]
+
+shots:
+  - name: home
+  - name: pricing
+    page: /pricing
+    devices: [desktop, phone]
+```
+
+Mark where a picture goes in your README:
+
+```md
+<!-- torinao:home -->
+<!-- /torinao -->
+```
+
+Then run `torinao`. It starts your app, takes the pictures, saves the ones that changed in `docs/shots`,
+and fills in the README. `torinao check` saves nothing and exits with 1 if a picture is out of date.
+
+## Why the pictures stay the same
+
+A retaken picture is only useful if it changes when your design does. So Torinao stops the clock at a
+fixed date, moves timers and canvas animations forward by hand, makes `Math.random` repeat itself, ends CSS
+animations, and waits for data, fonts and images before it takes the picture.
+
+Pictures from different systems never match exactly, because each draws text its own way. Take them on one
+system. Torinao tells you when that changes.
+
+## Settings
+
+| Setting | For | What it does |
+|---|---|---|
+| `start` | all | Command that starts your app. Not needed if it is already running |
+| `url` | all | Where the app answers |
+| `out` | all | Folder for the pictures. Default `docs/shots` |
+| `readme` | all | File to fill in. Default `README.md`; `false` turns it off |
+| `date` | all | The date your app sees. Default `2025-01-15T10:00:00Z` |
+| `scale` | all | Sharpness, 1 to 4. Default 2 |
+| `localStorage` | all | Values set before the page loads. `{theme}` becomes light or dark |
+| `tolerance` | all | Share of a picture that may differ. Default 0.0002 |
+| `name`, `page`, `alt` | shot | File name, path, and description for screen readers |
+| `selector` | shot | Take one part of the page instead of all of it |
+| `fullPage` | shot | Take the whole page, not only the first screen |
+| `themes` | both | `light`, `dark` |
+| `devices` | both | `desktop`, `tablet`, `phone` |
+| `viewport` | both | Your own size, such as `1600x900`, instead of `devices` |
+| `hide` | both | CSS selectors to leave out |
+| `redact` | both | CSS selectors to cover. The text itself is removed, so it cannot be read back |
+
+`start` runs as a command on your computer, so only use a `shots.yml` you trust.
+
+## Work on it
+
+```sh
+npm install
+npx playwright install chromium
+npm test
+```
+
+MIT

@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { ConfigError, loadConfig } from "./config.js";
+import { updateReadme } from "./readme.js";
+import { run, type Result } from "./run.js";
+
+const HELP = `torinao: your README screenshots, always up to date.
+
+  torinao            Take the pictures in shots.yml and save the ones that changed
+  torinao check      Save nothing. Exit with 1 if a picture is out of date
+
+  -c, --config <file>   Use another file instead of shots.yml
+  -h, --help            Show this help`;
+
+const reasons = { same: "same", new: "new", size: "changed (size)", pixels: "changed" };
+function line(result: Result) {
+  const share = result.reason === "pixels" ? `  ${(result.share * 100).toFixed(2)}% different` : "";
+  return `  ${reasons[result.reason].padEnd(15)} ${result.file}${share}${result.steady ? "" : "  (never stopped moving; try hide)"}`;
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { config: { type: "string", short: "c", default: "shots.yml" }, help: { type: "boolean", short: "h" } } });
+  if (values.help) return console.log(HELP);
+  const command = positionals[0] ?? "run";
+  if (positionals.length > 1 || !["run", "check"].includes(command)) throw new ConfigError(`Unknown command "${positionals.join(" ")}".\n\n${HELP}`);
+  const path = resolve(values.config), check = command === "check";
+  process.chdir(dirname(path));
+  const config = await loadConfig(path);
+  const results = await run(config, dirname(path), {
+    write: !check,
+    onResult: result => console.log(line(result)),
+    onMoved: (before, now) => console.log(`  These pictures were taken on ${before.system}, ${before.browser}. This is ${now.system}, ${now.browser}.\n  Text is drawn differently here, so small changes below may not be real.\n`),
+    onReuse: () => console.log(`  Using the app already running at ${config.url}`),
+  });
+  const changed = results.filter(result => result.changed).length;
+  console.log(changed ? `\n${changed} of ${results.length} ${check ? "out of date" : "saved"}.` : `\nAll ${results.length} up to date.`);
+  const readme = await updateReadme(config, dirname(path), !check);
+  for (const name of readme?.unknown ?? []) console.log(`${config.readme} asks for "${name}", but shots.yml has no shot with that name.`);
+  if (readme?.changed) console.log(`${config.readme} ${check ? "is out of date" : "updated"}.`);
+  if (readme && !readme.used.length && !check) console.log(`\nTo show a picture in ${config.readme}, add this where you want it, then run torinao again:\n\n  <!-- torinao:${config.shots[0].name} -->\n  <!-- /torinao -->`);
+  if (check && (changed || readme?.changed)) process.exitCode = 1;
+}
+
+main().catch((error: Error) => {
+  const missing = /Executable doesn't exist/.test(error.message);
+  console.error(missing ? "The browser is not installed yet. Run: npx playwright install chromium" : error.message);
+  process.exitCode = 2;
+});
