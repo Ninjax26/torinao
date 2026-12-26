@@ -1,0 +1,13 @@
+name: Something went wrong
+description: A picture is wrong, a step fails, or a command stops
+body:
+  - type: textarea
+    attributes: { label: What happened, description: "What did you expect instead? Remove anything private." }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: "Your shots.yml", render: yaml }
+  - type: textarea
+    attributes: { label: What the terminal said, render: text }
+  - type: input
+    attributes: { label: System, placeholder: "macOS 26, Node 22, torinao 0.5.0, Next.js 16" }
+    validations: { required: true }

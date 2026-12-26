@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { Locator } from "playwright";
 import type { Shot, Step, Variant } from "./config.js";
 import type { Stage } from "./stage.js";
@@ -10,14 +11,15 @@ export type Move =
   | { kind: "press"; scene: number }
   | { kind: "look"; scene: number; at: Point | null };
 
-const SELECTOR = /^[.#[]/;
+const SELECTOR = /^([.#[]|css=)/;
+const FIELDS = "input:not([type=button],[type=submit],[type=hidden]),textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=searchbox]";
 const describe = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
 
 // Finds what the step names: a CSS selector if it starts like one, otherwise words on the page.
 async function find(stage: Stage, target: string, field = false): Promise<Locator> {
   const { page } = stage;
   const tries = SELECTOR.test(target) ? [page.locator(target)] : field
-    ? [page.getByLabel(target), page.getByPlaceholder(target), page.getByRole("textbox", { name: target })]
+    ? [true, false].flatMap(exact => [page.getByLabel(target, { exact }), page.getByPlaceholder(target, { exact }), page.getByRole("textbox", { name: target, exact }), page.getByRole("combobox", { name: target, exact })]).map(item => item.and(page.locator(FIELDS)))
     : [...(["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const).flatMap(role => [page.getByRole(role, { name: target, exact: true }), page.getByRole(role, { name: target })]), page.getByLabel(target), page.getByText(target)];
   for (const locator of tries) {
     const all = await locator.all();
@@ -96,6 +98,8 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         await item.click({ timeout: 10_000 });
+        // What is already in the field is replaced.
+        if (await item.evaluate(el => ((el as HTMLInputElement).value ?? el.textContent ?? "") !== "")) await page.keyboard.press("ControlOrMeta+a");
         // Long texts are typed a few letters at a time, so the film stays short.
         const letters = [...step.text], chunk = Math.max(1, Math.ceil(letters.length / 24));
         for (let i = 0; i < letters.length; i += chunk) {
@@ -104,6 +108,17 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
           moves.push({ kind: "hold", scene: await scene(), ms: 70 });
         }
         await after(500);
+      } else if (step.kind === "choose") {
+        const item = await find(stage, step.target, true);
+        await goTo(item);
+        moves.push({ kind: "press", scene: scenes.length - 1 });
+        await item.selectOption({ label: step.option }, { timeout: 5000 }).catch(() => { throw new Error(`there is no option "${step.option}".`); });
+        await after(900);
+      } else if (step.kind === "upload") {
+        // The real file field is often hidden behind a button, so it does not have to be visible.
+        const { page } = stage, field = SELECTOR.test(step.target) ? page.locator(step.target).first() : page.getByLabel(step.target).and(page.locator("input[type=file]")).or(page.locator("input[type=file]")).first();
+        await field.setInputFiles(resolve(stage.root, step.file), { timeout: 5000 }).catch((error: Error) => { throw new Error(/ENOENT/.test(error.message) ? `could not find the file ${step.file}.` : "could not find the file field."); });
+        await after(1200);
       } else if (step.kind === "press") {
         await page.keyboard.press(step.key);
         await after(900);

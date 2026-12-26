@@ -1,15 +1,14 @@
-# Torinao films its own demo.
-start: PORT=4555 node test/desk-app.mjs
+# Torinao films its own demo. The app is in demo/app.mjs, and DESIGN=1 shows it before its redesign.
+start: PORT=4555 node demo/app.mjs
 url: http://localhost:4555
-viewport: 800x500
-redact: [".email"]
+viewport: 960x600
 shots:
   - name: demo
-    alt: A cursor types a customer's name, finds a refund and finishes the case
+    alt: A cursor opens a new invoice, types a client and an amount, and sends it
     format: webp
-    zoom: true
     steps:
-      - type: { into: Customer, text: Ada Lovelace }
-      - click: Find refund
-      - wait: Refund ready
-      - click: Finish the case
+      - click: New invoice
+      - type: { into: Client, text: Kaori Studio }
+      - type: { into: Amount, text: "1,200" }
+      - click: Send invoice
+      - wait: Invoice sent to

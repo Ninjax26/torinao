@@ -1,4 +1,6 @@
 import type { Browser, Page, Request } from "playwright";
+import { resolve } from "node:path";
+import { loadAnswers, replay } from "./answers.js";
 import type { Config, Shot, Variant } from "./config.js";
 
 // Everything here exists for one reason: the same page must give the same picture every time.
@@ -21,6 +23,10 @@ export type Stage = {
   take(options?: { selector?: string; fullPage?: boolean }): Promise<{ png: Buffer; steady: boolean }>;
   // Selectors under redact that have not matched anything yet.
   unredacted(): string[];
+  // Requests the app made that are not among the saved answers.
+  unanswered(): string[];
+  // The folder shots.yml is in, for files used by steps.
+  root: string;
   close(): Promise<void>;
 };
 
@@ -38,12 +44,16 @@ function css(shot: Shot): string {
   return rules.join("\n");
 }
 
-export async function openStage(browser: Browser, config: Config, shot: Shot, { theme, size, device }: Variant): Promise<Stage> {
+export async function openStage(browser: Browser, config: Config, shot: Shot, { theme, size, device }: Variant, root = process.cwd()): Promise<Stage> {
+  const saved = shot.answers ? await loadAnswers(resolve(root, shot.answers)) : null, app = new URL(config.url);
   const context = await browser.newContext({
     viewport: size, deviceScaleFactor: config.scale, colorScheme: theme, hasTouch: device === "phone",
     reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
+    // The app finds what it had kept in the browser, so it believes someone is signed in.
+    ...(saved ? { storageState: { cookies: saved.cookies.map(({ name, value }) => ({ name, value, domain: app.hostname, path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const })), origins: [{ origin: app.origin, localStorage: saved.local, ...(saved.databases ? { indexedDB: saved.databases } : {}) }] } } : {}),
   });
   try {
+    const missed = saved ? await replay(context, saved, app.origin) : new Set<string>();
     const page = await context.newPage();
 
     // Playwright's networkidle fires once per page load. Moving the clock can start more
@@ -62,25 +72,30 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
       while (Date.now() < deadline && (pending.size || Date.now() - lastActivity < 500)) await new Promise(resolve => setTimeout(resolve, 50));
     };
 
-    const start = Date.parse(config.date) + 1000;
+    // Saved answers were given at a certain time, and logins in them end some time after it.
+    const start = Date.parse(saved?.date ?? config.date) + 1000;
     await page.clock.install({ time: start - 1000 });
     await page.clock.pauseAt(start);
     const storage = Object.entries(config.localStorage).map(([key, value]) => [key, value.replaceAll("{theme}", theme)]);
     // Runs again on every page the demo visits, before that page's own code.
-    await page.addInitScript(({ storage, origin, rules }) => {
+    await page.addInitScript(({ storage, session, origin, rules }) => {
       let seed = 1;
       Math.random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
       if (location.origin === origin) for (const [key, value] of storage) { try { localStorage.setItem(key, value); } catch { /* storage is blocked */ } }
+      if (location.origin === origin && !sessionStorage.length) for (const { name, value } of session) { try { sessionStorage.setItem(name, value); } catch { /* storage is blocked */ } }
       if (rules) {
         const sheet = new CSSStyleSheet(); sheet.replaceSync(rules);
         const cover = () => { if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; };
         cover();
         Object.defineProperty(window, "__torinaoCover", { value: cover });
       }
-    }, { storage, origin: new URL(config.url).origin, rules: css(shot) });
+    }, { storage, session: saved?.session ?? [], origin: new URL(config.url).origin, rules: css(shot) });
 
     const response = await page.goto(new URL(shot.page, config.url).href, { waitUntil: "load", timeout: 45_000 });
     if (response && response.status() >= 400) throw new Error(`${shot.page} answered with ${response.status()}.`);
+
+    // Red lines under words depend on the computer's dictionary.
+    await page.evaluate(() => { document.documentElement.spellcheck = false; });
 
     // requestAnimationFrame follows the stopped clock. An observer still reports on real frames.
     const drawn = () => page.evaluate(async () => {
@@ -128,6 +143,6 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
     };
 
     await settle(2000, 2);
-    return { page, settle, step, take, jumpTo: ms => page.clock.pauseAt(start + ms), unredacted: () => [...missing], close: () => context.close() };
+    return { page, settle, step, take, jumpTo: ms => page.clock.pauseAt(start + ms), unredacted: () => [...missing], unanswered: () => [...missed], root, close: () => context.close() };
   } catch (error) { await context.close(); throw error; }
 }

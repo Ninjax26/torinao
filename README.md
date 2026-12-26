@@ -1,13 +1,38 @@
-# torinao
+<a href="https://ninjax26.github.io/torinao/"><img alt="torinao: your UI changes, your screenshots follow" src="docs/banner.png" width="100%"></a>
 
-**Your UI changes. Your screenshots follow.**
+[![Tests](https://github.com/Ninjax26/torinao/actions/workflows/test.yml/badge.svg)](https://github.com/Ninjax26/torinao/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0f6b4a)](LICENSE)
+![Works on macOS and Linux](https://img.shields.io/badge/macOS%20%7C%20Linux-2456e6)
 
-*Torinaoshi* (撮り直し) is Japanese for retaking a photo. Torinao does it for your README: describe each
-screenshot once, and it retakes the ones that changed.
+**Use your app once. Torinao films it again every time the design changes, and puts the new film in your README.**
 
-<!-- torinao:demo -->
-<img alt="A cursor types a customer's name, finds a refund and finishes the case" src="docs/shots/demo.webp" width="800">
-<!-- /torinao -->
+[Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
+
+![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
+
+Both films come from one short file of steps. The button moved, the layout changed, and the clicks still work, because
+Torinao looks for the words on the page and not for a place on the screen.
+
+You ship a new design, and the README still shows the old one. Retaking every screenshot and demo film by hand is dull,
+so nobody does it. With Torinao:
+
+1. You show it once: a page, or a few clicks through your app.
+2. You change your app and open a pull request.
+3. A comment shows every picture before and after. Merge, and your README has the new ones.
+
+**Good for** web apps with a README, docs or landing page that shows the app. **Not for** phone or desktop apps, or a video
+you will never retake.
+
+## Measured
+
+| | Torinao | Compared with |
+|---|---|---|
+| Pictures that change although the app did not | **0 of 120** | 120 of 120 with plain Playwright |
+| The same for films | **0 of 10** | |
+| Size of a 12-second film | **0.85 MB** as WebP | 4.1 MB as GIF |
+| Time on GitHub for one film with four steps | 66 to 88 seconds | |
+
+Pictures: 6 pictures of one animated site, taken 20 times each on Linux. Films: 2 films, made 5 times each. Your app will differ.
 
 ## Start
 
@@ -50,9 +75,33 @@ Mark where a picture goes in your README:
 Then run `npx torinao`. It starts your app, takes the pictures, saves the ones that changed in `docs/shots`,
 and fills in the README. `npx torinao check` saves nothing and exits with 1 if a picture is out of date.
 
-## Film a demo
+## Film your real app, login and all
 
-Add `steps` and the shot becomes a short film with a cursor, clicks and typing:
+```sh
+npx torinao record workspace
+```
+
+A browser window opens. Sign in, go to where the film should begin, and press Enter in the terminal. Use your app once.
+Press **Stop and save**. That is the whole script: Torinao writes your clicks and typing into `shots.yml` and
+films them.
+
+It also saves what your server answered, in `.torinao/workspace.json`. From then on the film needs **no login, no
+server and no paid AI calls**, here or on GitHub, and shows the same data every time. Only your front end runs.
+
+- **Your login stays yours.** You sign in yourself, and that part is not recorded. See [Privacy](#privacy).
+- App not running here? Record on your live site: `npx torinao record workspace --from https://your-app.com`
+- New features ask new questions. If your app wants an answer that was not saved, Torinao says so, and you record again.
+
+## Write the steps yourself
+
+Add `steps` and the shot becomes a short film with a cursor, clicks and typing. Torinao keeps this one up to date
+in its own README, from [these steps](shots.yml):
+
+<!-- torinao:demo -->
+<img alt="A cursor opens a new invoice, types a client and an amount, and sends it" src="docs/shots/demo.webp" width="900">
+<!-- /torinao -->
+
+Another example:
 
 ```yaml
   - name: sign-in
@@ -69,13 +118,15 @@ Add `steps` and the shot becomes a short film with a cursor, clicks and typing:
 |---|---|
 | `click`, `hover`, `scroll` | Goes to words on the page, or to a CSS selector such as `#save` |
 | `type` | Types `text` into the field named by `into` |
+| `choose` | Picks `option` in the list named by `from` |
+| `upload` | Puts `file` into the field named by `into` |
 | `press` | Presses a key, such as `Enter` |
 | `wait` | Waits for words to appear, or for a number of milliseconds. Waiting for words is cut from the film |
 
 It is not a screen recording. Torinao photographs each moment and draws the cursor and camera itself, so text
 stays sharp and the film only changes when your app does. `webp` files are usually much smaller than `gif`.
 
-Steps really happen in your app. Use demo data, not a live account.
+Without saved `answers`, steps really happen in your app, so use demo data.
 
 ## Let GitHub do it
 
@@ -124,6 +175,38 @@ jobs:
 - The first run retakes every picture, since GitHub's computers draw text differently from yours. Run
   `git pull` afterwards, and let GitHub take the pictures from then on.
 
+## What it cannot do yet
+
+- **Server-side logins.** Pages your server builds only after checking a login cookie, as many Next.js apps do, cannot be
+  filmed from saved answers.
+- **Live connections** (WebSockets) are not saved.
+- **Google sign-in** while recording may be refused by Google. Use another way to sign in, or a demo account.
+- **Speed.** A short film takes about half a minute, because each moment is photographed until it holds still.
+- **Repository size.** Every retaken film adds up to a megabyte to your Git history.
+- **Pull requests from forks** are filmed but get no comment, because GitHub gives them no write access.
+- **MP4.** Films are WebP or GIF. X and some landing pages want MP4.
+- **Windows** is untested. Chromium is the only browser.
+
+## Privacy
+
+**Nothing is sent to us.** There is no account, no tracking and no Torinao server. It runs on your computer, and in your own
+GitHub Actions if you want that.
+
+**Your login.** `record` opens a separate browser window with an empty profile. You sign in yourself, and Torinao
+connects only after you press Enter. The window's profile, with the login in it, is deleted when you finish or cancel.
+
+**What is saved.** Your clicks and typing go into `shots.yml`. Your server's answers go into
+`.torinao/<name>.json`, so the film can be made again without your account.
+
+| Taken out | Kept |
+|---|---|
+| Passwords, tokens, API keys, login cookies | Names, messages and other text on the pages you used |
+| Email addresses, replaced with `person1@example.com` | Pictures and PDFs your app loaded, as they are |
+
+**Before you commit:** anyone who can read your repository can read that file and see the film. No automatic
+cleaning finds everything, so read the file first. The safest way is to record with a demo account that holds
+nothing private. `redact` covers parts of the film, but the text is still in the file.
+
 ## Why the pictures stay the same
 
 A retaken picture is only useful if it changes when your design does. So Torinao stops the clock at a
@@ -149,6 +232,7 @@ system. Torinao tells you when that changes.
 | `selector` | shot | Take one part of the page instead of all of it |
 | `fullPage` | shot | Take the whole page, not only the first screen |
 | `steps` | shot | Makes a film instead of a picture |
+| `answers` | both | File with saved answers, made by `torinao record` |
 | `format` | film | `gif` (default) or `webp` |
 | `zoom` | film | `true` moves the camera closer for each step. Makes bigger files |
 | `width` | film | Width in pixels. Default 960, or the page if that is smaller |
@@ -160,6 +244,16 @@ system. Torinao tells you when that changes.
 
 `start` runs as a command on your computer, so only use a `shots.yml` you trust.
 
+## Questions
+
+**Why not record my screen?** For one film that never changes, do that. Torinao is for the second time, and the
+tenth: the film is made again whenever your design changes.
+
+**Does it explore my app by itself?** No. It repeats the steps you recorded or wrote. No AI is involved, so the same app
+always gives the same film.
+
+**What if a button is renamed?** The run stops and says which step could not find it. Change that line in `shots.yml`.
+
 ## Work on it
 
 ```sh
@@ -168,4 +262,13 @@ npx playwright install chromium
 npm test
 ```
 
-MIT
+[CONTRIBUTING.md](CONTRIBUTING.md) says how the code is laid out. Found a way for a secret to get into a saved file?
+Please report it [privately](SECURITY.md).
+
+## The name
+
+*Torinaoshi* (撮り直し) is Japanese for taking a photo again.
+
+## License
+
+MIT. The demo and website use the fonts Inter, Zen Kaku Gothic New and JetBrains Mono, under the SIL Open Font License.

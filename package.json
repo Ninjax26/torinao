@@ -1,7 +1,7 @@
 {
   "name": "torinao",
-  "version": "0.4.1",
-  "description": "Your README screenshots, always up to date.",
+  "version": "0.5.0",
+  "description": "Films your web app again every time the design changes, and updates your README.",
   "type": "module",
   "bin": {
     "torinao": "dist/cli.js"
@@ -22,11 +22,14 @@
     "readme",
     "documentation",
     "playwright",
-    "github-action"
+    "github-action",
+    "demo",
+    "webp",
+    "gif"
   ],
   "license": "MIT",
   "author": "Apoorv Pal",
-  "homepage": "https://github.com/Ninjax26/torinao#readme",
+  "homepage": "https://ninjax26.github.io/torinao/",
   "repository": { "type": "git", "url": "git+https://github.com/Ninjax26/torinao.git" },
   "bugs": "https://github.com/Ninjax26/torinao/issues",
   "dependencies": {

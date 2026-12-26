@@ -9,7 +9,7 @@ import { saveReport } from "./report.js";
 import { startApp } from "./server.js";
 import { current, differs, readTakenOn, writeTakenOn, type TakenOn } from "./taken-on.js";
 
-export type Result = { file: string; steady: boolean; unredacted: string[] } & Change;
+export type Result = { file: string; steady: boolean; unredacted: string[]; unanswered: string[] } & Change;
 
 // root is the folder shots.yml is in. With write off, the project is not changed. With report set,
 // the new pictures and a summary go to that folder instead.
@@ -27,7 +27,7 @@ export async function run(config: Config, root: string, { write = true, report =
       if (moved) onMoved(before!, now);
       for (const shot of config.shots) for (const variant of variants(shot)) {
         const file = join(config.out, variant.file), path = resolve(root, file);
-        const { data, steady, unredacted } = await capture(browser, config, shot, variant)
+        const { data, steady, unredacted, unanswered } = await capture(browser, config, shot, variant, root)
           .catch((error: Error) => { throw new Error(`Shot "${shot.name}" (${variant.file}): ${error.message}`); });
         const old = await readFile(path).catch(() => null);
         let change: Change;
@@ -43,7 +43,7 @@ export async function run(config: Config, root: string, { write = true, report =
           await rename(`${path}.tmp`, path);
         }
         if (report && (change.changed || moved)) fresh.set(variant.file, data);
-        const result = { file, steady, unredacted, ...change };
+        const result = { file, steady, unredacted, unanswered, ...change };
         results.push(result); onResult(result);
       }
       if (write && (moved || !before)) await writeTakenOn(folder, now);

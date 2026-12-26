@@ -1,0 +1,67 @@
+# Push a tag such as v0.5.0 to make a release. Its notes come from CHANGELOG.md.
+name: Release
+on:
+  push: { tags: ["v[0-9]+.[0-9]+.[0-9]+"] }
+permissions: {}
+
+jobs:
+  test:
+    permissions: { contents: read }
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: write }
+    env: { TAG: "${{ github.ref_name }}", GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Check the version
+        run: |
+          test "$TAG" = "v$(node -p "require('./package.json').version")" || { echo "The tag and package.json do not match."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag is not on main."; exit 1; }
+      - name: Write the notes
+        run: |
+          awk -v v="## ${TAG#v}" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has nothing for $TAG."; exit 1; }
+          cat >> notes.md <<'END'
+
+          ### Get it
+
+          ```sh
+          npx torinao init
+          ```
+
+          In GitHub Actions: `Ninjax26/torinao@v0`. `SHA256SUMS` lists the checksums of the files below.
+          END
+      - name: Pack
+        run: |
+          npm ci && npm run build && npm pack
+          cp site/torinao.mp4 torinao-video.mp4
+          sha256sum torinao-*.tgz torinao-video.mp4 > SHA256SUMS
+      - name: Make the release
+        run: gh release create "$TAG" --verify-tag --title "Torinao $TAG" --notes-file notes.md torinao-*.tgz torinao-video.mp4 SHA256SUMS
+      - name: Move the version that workflows use
+        run: |
+          git tag -f "${TAG%%.*}" "$TAG^{commit}"
+          git push -f origin "refs/tags/${TAG%%.*}"
+
+  # npm needs the first version published by hand. After that, set up trusted publishing on npmjs.com for
+  # release.yml, and set the repository variable NPM_TRUSTED to true.
+  npm:
+    needs: release
+    if: vars.NPM_TRUSTED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, registry-url: "https://registry.npmjs.org" }
+      - run: npm ci && npm run build
+      - run: npm publish --ignore-scripts

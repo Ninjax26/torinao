@@ -12,6 +12,8 @@ export type Shot = {
   fullPage: boolean;
   hide: string[];
   redact: string[];
+  // A file made by torinao record. The app gets its answers from it instead of from a server.
+  answers?: string;
   // With steps, the shot is a short film instead of a picture.
   steps?: Step[];
   format: Format;
@@ -22,6 +24,8 @@ export type Format = "gif" | "webp";
 export type Step =
   | { kind: "click"; target: string } | { kind: "hover"; target: string } | { kind: "scroll"; target: string }
   | { kind: "type"; target: string; text: string }
+  | { kind: "choose"; target: string; option: string }
+  | { kind: "upload"; target: string; file: string }
   | { kind: "press"; key: string }
   | { kind: "wait"; for: string | number };
 export type Theme = "light" | "dark";
@@ -43,8 +47,8 @@ export type Config = {
 // Mistakes in shots.yml are reported in plain words, with the shot they belong to.
 export class ConfigError extends Error {}
 
-const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "readme", "shots"];
-const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "steps", "format", "zoom", "width"];
+const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "answers", "readme", "shots"];
+const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "answers", "steps", "format", "zoom", "width"];
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -80,7 +84,14 @@ function steps(value: unknown, where: string): Step[] {
       known(what, ["into", "text"], `${at}: type`);
       return { kind, target: text(what.into, `${at}: into`), text: text(what.text, `${at}: text`) };
     }
-    throw new ConfigError(`${at}: "${kind}" is not an action. Use click, type, press, hover, scroll or wait.`);
+    if (kind === "choose" || kind === "upload") {
+      const [a, b] = kind === "choose" ? ["from", "option"] : ["into", "file"];
+      if (!isObject(what)) throw new ConfigError(`${at}: ${kind} needs ${a} and ${b}.`);
+      known(what, [a, b], `${at}: ${kind}`);
+      const target = text(what[a], `${at}: ${a}`), other = text(what[b], `${at}: ${b}`);
+      return kind === "choose" ? { kind, target, option: other } : { kind, target, file: other };
+    }
+    throw new ConfigError(`${at}: "${kind}" is not an action. Use click, type, choose, upload, press, hover, scroll or wait.`);
   });
 }
 function themes(value: unknown, where: string): Theme[] {
@@ -144,6 +155,7 @@ export function parseConfig(source: string): Config {
     if (item.zoom !== undefined && typeof item.zoom !== "boolean") throw new ConfigError(`${where}: zoom must be true or false.`);
     return {
       name, page,
+      answers: item.answers !== undefined ? text(item.answers, `${where}: answers`) : raw.answers === undefined ? undefined : text(raw.answers, "answers"),
       steps: film, format: item.format === "webp" ? "webp" : "gif", zoom: item.zoom === true,
       width: item.width === undefined ? undefined : Math.round(number(item.width, `${where}: width`, 100, 2000)),
       alt: item.alt === undefined ? `${film ? "Demo" : "Screenshot"} of ${name.replace(/[-_]+/g, " ")}` : text(item.alt, `${where}: alt`),
