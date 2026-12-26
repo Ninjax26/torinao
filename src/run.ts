@@ -1,22 +1,24 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { capture } from "./capture.js";
 import { compare, type Change } from "./compare.js";
 import { variants, type Config } from "./config.js";
 import { compareFilms } from "./film.js";
+import { saveReport } from "./report.js";
 import { startApp } from "./server.js";
 import { current, differs, readTakenOn, writeTakenOn, type TakenOn } from "./taken-on.js";
 
 export type Result = { file: string; steady: boolean; unredacted: string[] } & Change;
 
-// root is the folder shots.yml is in. With write off, nothing on disk changes.
-export async function run(config: Config, root: string, { write = true, onResult = (_: Result) => {}, onReuse = () => {}, onMoved = (_before: TakenOn, _now: TakenOn) => {} } = {}): Promise<Result[]> {
+// root is the folder shots.yml is in. With write off, the project is not changed. With report set,
+// the new pictures and a summary go to that folder instead.
+export async function run(config: Config, root: string, { write = true, report = "", onResult = (_: Result) => {}, onReuse = () => {}, onMoved = (_before: TakenOn, _now: TakenOn) => {} } = {}): Promise<Result[]> {
   const app = await startApp(config.start, config.url);
   if (app.reused && config.start) onReuse();
   const interrupted = () => { void app.stop().finally(() => process.exit(130)); };
   process.once("SIGINT", interrupted); process.once("SIGTERM", interrupted);
-  const results: Result[] = [];
+  const results: Result[] = [], fresh = new Map<string, Buffer>();
   try {
     const browser = await chromium.launch({ channel: process.env.TORINAO_CHANNEL || undefined });
     try {
@@ -40,10 +42,12 @@ export async function run(config: Config, root: string, { write = true, onResult
           await writeFile(`${path}.tmp`, data);
           await rename(`${path}.tmp`, path);
         }
+        if (report && (change.changed || moved)) fresh.set(variant.file, data);
         const result = { file, steady, unredacted, ...change };
         results.push(result); onResult(result);
       }
       if (write && (moved || !before)) await writeTakenOn(folder, now);
+      if (report) await saveReport(report, { takenOn: now, moved, entries: results.map(({ file, reason, share, steady }) => ({ file: basename(file), reason, share, steady })) }, fresh);
     } finally { await browser.close(); }
   } finally {
     process.off("SIGINT", interrupted); process.off("SIGTERM", interrupted);

@@ -1,0 +1,31 @@
+name: torinao publish
+description: Saves the pictures torinao took, or shows them on the pull request. Never runs your app.
+inputs:
+  config:
+    description: The file that lists the pictures
+    default: shots.yml
+  token:
+    description: Token used to save pictures and comment
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Prepare torinao
+      shell: bash
+      working-directory: ${{ github.action_path }}/..
+      env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
+      run: |
+        npm ci --no-audit --no-fund
+        npm run build
+    - uses: actions/download-artifact@v8
+      with:
+        name: torinao-report
+        path: ${{ runner.temp }}/torinao-report
+    - name: Publish
+      shell: bash
+      env:
+        PUBLISH: ${{ github.action_path }}/../dist/publish.js
+        TORINAO_TOKEN: ${{ inputs.token }}
+        TORINAO_CONFIG: ${{ inputs.config }}
+        TORINAO_REPORT: ${{ runner.temp }}/torinao-report
+      run: node "$(realpath "$PUBLISH")"

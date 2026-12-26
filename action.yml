@@ -1,0 +1,38 @@
+name: torinao
+description: Retakes your README screenshots and demo films when your design changes. Needs only read access.
+branding: { icon: camera, color: blue }
+inputs:
+  config:
+    description: The file that lists the pictures
+    default: shots.yml
+runs:
+  using: composite
+  steps:
+    - name: Prepare torinao
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm ci --no-audit --no-fund
+        npm run build
+        echo "TORINAO_PLAYWRIGHT=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: torinao-${{ runner.os }}-${{ runner.arch }}-${{ env.TORINAO_PLAYWRIGHT }}
+    - name: Install the browser
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npx playwright install --with-deps chromium
+    - name: Take the pictures
+      shell: bash
+      env:
+        TORINAO: ${{ github.action_path }}/dist/cli.js
+        CONFIG: ${{ inputs.config }}
+        REPORT: ${{ runner.temp }}/torinao-report
+      run: node "$TORINAO" --config "$CONFIG" --report "$REPORT"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: torinao-report
+        path: ${{ runner.temp }}/torinao-report
+        retention-days: 3
+        overwrite: true

@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+import { appendFile, readFile } from "node:fs/promises";
+import { posix } from "node:path";
+import { pathToFileURL } from "node:url";
+import { fileNames, parseConfig, variants, type Config } from "./config.js";
+import { GitHub, GitHubError, type TreeItem } from "./github.js";
+import { fill } from "./readme.js";
+import { readReport, type Entry } from "./report.js";
+
+// This runs in the job that can write to the repository, so it never starts the app or runs any of
+// its code. It reads shots.yml from GitHub itself and takes nothing else from the capture job on trust.
+export const PREVIEWS = "torinao-previews";
+const MARKER = "<!-- torinao -->", KEEP = 30, FILE = "torinao.json";
+export type Input = { github: GitHub; server: string; sha: string; report: string; configPath: string; branch?: string; pull?: number };
+
+const inside = (path: string) => { const clean = posix.normalize(path); if (clean.startsWith("..") || posix.isAbsolute(clean)) throw new Error(`"${path}" is outside the repository.`); return clean; };
+
+export async function publish({ github, server, sha, report: folder, configPath, branch, pull }: Input): Promise<string> {
+  const source = await github.text(inside(configPath), sha);
+  if (source === null) throw new Error(`Could not find ${configPath} at ${sha.slice(0, 7)}.`);
+  const config = parseConfig(source), root = posix.dirname(inside(configPath)), out = inside(posix.join(root, config.out));
+  const { report, pictures } = await readReport(folder, new Set(config.shots.flatMap(fileNames)));
+  const input = { github, server, sha, config, root, out, pictures, report };
+  return pull === undefined ? save(input, branch!) : preview(input, pull);
+}
+type Work = { github: GitHub; server: string; sha: string; config: Config; root: string; out: string } & Awaited<ReturnType<typeof readReport>>;
+
+// After a push: commits the new pictures and the README.
+async function save({ github, sha, config, root, out, pictures, report }: Work, branch: string): Promise<string> {
+  const newer = `${branch} has moved on. The next run will update the pictures.`;
+  if (await github.head(branch) !== sha) return newer;
+  const items: TreeItem[] = [], add = async (path: string, data: Buffer) => { items.push({ path, mode: "100644", type: "blob", sha: await github.blob(data) }); };
+  for (const [name, data] of pictures) await add(posix.join(out, name), data);
+  if (pictures.size && (report.moved || !(await github.folder(out, sha)).has(FILE))) await add(posix.join(out, FILE), Buffer.from(JSON.stringify(report.takenOn, null, 2) + "\n"));
+  if (config.readme) {
+    const path = inside(posix.join(root, config.readme)), text = await github.text(path, sha);
+    const next = text === null ? null : fill(text, config, posix.relative(posix.dirname(path), out) || ".").text;
+    if (next !== null && next !== text) await add(path, Buffer.from(next));
+  }
+  if (!items.length) return "All pictures are up to date.";
+  const count = pictures.size, message = count ? `Retake ${count} ${count === 1 ? "picture" : "pictures"}` : "Update pictures in the README";
+  const commit = await github.commit(`${message}\n\nTaken by torinao at ${sha.slice(0, 7)}.`, await github.tree(items, await github.treeOf(sha)), [sha]);
+  try { await github.move(branch, commit); } catch (error) {
+    if (!(error instanceof GitHubError) || ![403, 409, 422].includes(error.status)) throw error;
+    if (await github.head(branch) !== sha) return newer;
+    throw new Error(`The pictures are ready, but ${branch} does not accept commits from GitHub Actions. Allow it in the branch's rules. (${error.message})`);
+  }
+  return `${message} on ${branch}.`;
+}
+
+const percent = ({ reason, share }: Entry) => reason === "new" ? "new" : reason === "size" ? "changed" : share < .0001 ? "under 0.01%" : `${(share * 100).toFixed(share < .01 ? 2 : 1)}%`;
+
+// On a pull request: shows before and after in a comment. The pictures live on their own branch.
+async function preview({ github, server, sha, config, out, pictures, report }: Work, pull: number): Promise<string> {
+  const changed = report.entries.filter(entry => entry.reason !== "same");
+  if (!changed.length) {
+    await github.comment(pull, MARKER, null, "**torinao** · All pictures are up to date with this pull request.");
+    return "No pictures change in this pull request.";
+  }
+  const old = await github.folder(out, sha), place = `pr-${pull}/${sha.slice(0, 7)}`, mine: TreeItem[] = [];
+  const link = (name: string) => `${server}/${github.repo}/blob/${PREVIEWS}/${place}/${name}?raw=true`;
+  const rows: string[] = [];
+  for (const entry of changed) {
+    const { shot, size } = config.shots.flatMap(shot => variants(shot).map(variant => ({ shot, ...variant }))).find(item => item.file === entry.file)!;
+    const cell = (name: string) => `<a href="${link(name)}"><img src="${link(name)}" alt="" width="${size.width < 500 ? 200 : 400}"></a>`;
+    const before = entry.reason === "new" ? undefined : old.get(entry.file);
+    if (before) mine.push({ path: `${place}/before-${entry.file}`, mode: "100644", type: "blob", sha: before });
+    mine.push({ path: `${place}/after-${entry.file}`, mode: "100644", type: "blob", sha: await github.blob(pictures.get(entry.file)!) });
+    rows.push(`<tr><td>${before ? cell(`before-${entry.file}`) : "<i>new</i>"}</td><td>${cell(`after-${entry.file}`)}</td></tr>`,
+      `<tr><td colspan="2"><code>${shot.name}</code> · ${entry.file} · ${percent(entry)}${entry.steady ? "" : " · never stopped moving, so this may not be a real change"}</td></tr>`);
+  }
+  await savePreviews(github, pull, mine);
+  await github.comment(pull, MARKER, [
+    `**torinao** · This pull request changes ${changed.length} of ${report.entries.length} ${report.entries.length === 1 ? "picture" : "pictures"}.`,
+    ...(report.moved ? ["", "> The current pictures were taken on another system, which draws text differently. Small changes here may not be real. They will all be retaken when this is merged."] : []),
+    "", "<table>", "<tr><th>Before</th><th>After</th></tr>", ...rows, "</table>", "",
+    `<sub>Taken at ${sha.slice(0, 7)}. The pictures are saved when this is merged.</sub>`,
+  ].join("\n"), "");
+  return `${changed.length} changed. Shown in a comment on #${pull}.`;
+}
+
+// The branch always holds one commit with the newest pull requests, so it does not grow forever.
+// It is the only branch that is ever overwritten.
+async function savePreviews(github: GitHub, pull: number, mine: TreeItem[]) {
+  const readme = await github.blob(Buffer.from("Pictures shown in pull request comments by torinao. This branch is overwritten automatically and can be deleted at any time.\n"));
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const head = await github.head(PREVIEWS);
+    const others = head ? (await github.files(await github.treeOf(head))).filter(({ path }) => /^pr-\d+\//.test(path) && !path.startsWith(`pr-${pull}/`)) : [];
+    const number = (path: string) => Number(path.slice(3, path.indexOf("/")));
+    const keep = new Set([...new Set(others.map(({ path }) => number(path)))].sort((a, b) => b - a).slice(0, KEEP - 1));
+    const tree = await github.tree([{ path: "README.md", mode: "100644", type: "blob", sha: readme }, ...others.filter(({ path }) => keep.has(number(path))), ...mine]);
+    const commit = await github.commit("Pictures for pull request comments", tree, []);
+    // Another pull request may have saved its pictures in the meantime.
+    if (await github.head(PREVIEWS) !== head) continue;
+    if (head) await github.move(PREVIEWS, commit, true); else await github.create(PREVIEWS, commit);
+    return;
+  }
+  throw new Error(`Could not save to ${PREVIEWS}, because other runs keep changing it.`);
+}
+
+async function main() {
+  const need = (name: string) => { const value = process.env[name]; if (!value) throw new Error(`${name} is missing. This command runs inside GitHub Actions.`); return value; };
+  const event = JSON.parse(await readFile(need("GITHUB_EVENT_PATH"), "utf8")), pull = event.pull_request?.number as number | undefined;
+  const ref = need("GITHUB_REF");
+  if (pull === undefined && !ref.startsWith("refs/heads/")) throw new Error("torinao can only save pictures to a branch.");
+  const message = await publish({
+    github: new GitHub(need("GITHUB_REPOSITORY"), need("TORINAO_TOKEN"), process.env.GITHUB_API_URL), server: process.env.GITHUB_SERVER_URL ?? "https://github.com",
+    sha: need("GITHUB_SHA"), report: need("TORINAO_REPORT"), configPath: process.env.TORINAO_CONFIG || "shots.yml", pull, branch: ref.slice("refs/heads/".length),
+  });
+  console.log(message);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${message}\n`);
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error: Error) => { console.error(`::error::${error.message.replace(/%/g, "%25").replace(/\r?\n/g, "%0A")}`); process.exitCode = 1; });

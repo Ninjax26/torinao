@@ -1,6 +1,6 @@
 {
   "name": "torinao",
-  "version": "0.0.2",
+  "version": "0.3.0",
   "description": "Your README screenshots, always up to date.",
   "type": "module",
   "bin": {

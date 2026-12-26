@@ -9,7 +9,7 @@ screenshot once, and it retakes the ones that changed.
 <img alt="A cursor types a customer's name, finds a refund and finishes the case" src="docs/shots/demo.webp" width="800">
 <!-- /torinao -->
 
-> Early version. Not on npm yet. The GitHub Action comes next.
+> Early version. Not on npm yet.
 
 ## Use it
 
@@ -63,6 +63,53 @@ It is not a screen recording. Torinao photographs each moment and draws the curs
 stays sharp and the film only changes when your app does. `webp` files are usually much smaller than `gif`.
 
 Steps really happen in your app. Use demo data, not a live account.
+
+## Let GitHub do it
+
+Save this as `.github/workflows/torinao.yml`. On a pull request, a comment shows each picture before and
+after. When it is merged, the new pictures are committed for you.
+
+```yaml
+name: Torinao
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: torinao-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {}
+
+jobs:
+  capture:                       # runs your app, can only read
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci              # whatever your app needs
+      - uses: Ninjax26/torinao@main
+
+  publish:                       # can write, never runs your app
+    needs: capture
+    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    permissions: { contents: write, pull-requests: write }
+    steps:
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: Ninjax26/torinao/publish@main
+```
+
+- The second job checks everything the first one hands over against your `shots.yml`, and can only save
+  pictures, `torinao.json` and your README.
+- Pictures for comments go to a branch called `torinao-previews`. It holds the 30 newest pull requests and is
+  safe to delete.
+- Pull requests from forks are captured, but get no comment, because GitHub gives them no write access.
+- The first run retakes every picture, since GitHub's computers draw text differently from yours. Run
+  `git pull` afterwards, and let GitHub take the pictures from then on.
 
 ## Why the pictures stay the same
 

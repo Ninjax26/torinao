@@ -11,6 +11,7 @@ const HELP = `torinao: your README screenshots, always up to date.
   torinao check      Save nothing. Exit with 1 if a picture is out of date
 
   -c, --config <file>   Use another file instead of shots.yml
+  --report <folder>     Put new pictures in this folder and change nothing else (used by the GitHub Action)
   -h, --help            Show this help`;
 
 const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
@@ -20,25 +21,25 @@ function line(result: Result) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { config: { type: "string", short: "c", default: "shots.yml" }, help: { type: "boolean", short: "h" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return console.log(HELP);
   const command = positionals[0] ?? "run";
   if (positionals.length > 1 || !["run", "check"].includes(command)) throw new ConfigError(`Unknown command "${positionals.join(" ")}".\n\n${HELP}`);
-  const path = resolve(values.config), check = command === "check";
+  const path = resolve(values.config), check = command === "check", report = values.report === undefined ? "" : resolve(values.report), write = !check && !report;
   process.chdir(dirname(path));
   const config = await loadConfig(path);
   const results = await run(config, dirname(path), {
-    write: !check,
+    write, report,
     onResult: result => console.log(line(result)),
     onMoved: (before, now) => console.log(`  These pictures were taken on ${before.system}, ${before.browser}. This is ${now.system}, ${now.browser}.\n  Text is drawn differently here, so small changes below may not be real.\n`),
     onReuse: () => console.log(`  Using the app already running at ${config.url}`),
   });
   const changed = results.filter(result => result.changed).length;
-  console.log(changed ? `\n${changed} of ${results.length} ${check ? "out of date" : "saved"}.` : `\nAll ${results.length} up to date.`);
-  const readme = await updateReadme(config, dirname(path), !check);
+  console.log(changed ? `\n${changed} of ${results.length} ${write ? "saved" : "out of date"}.` : `\nAll ${results.length} up to date.`);
+  const readme = await updateReadme(config, dirname(path), write);
   for (const name of readme?.unknown ?? []) console.log(`${config.readme} asks for "${name}", but shots.yml has no shot with that name.`);
-  if (readme?.changed) console.log(`${config.readme} ${check ? "is out of date" : "updated"}.`);
-  if (readme && !readme.used.length && !check) console.log(`\nTo show a picture in ${config.readme}, add this where you want it, then run torinao again:\n\n  <!-- torinao:${config.shots[0].name} -->\n  <!-- /torinao -->`);
+  if (readme?.changed) console.log(`${config.readme} ${write ? "updated" : "is out of date"}.`);
+  if (readme && !readme.used.length && write) console.log(`\nTo show a picture in ${config.readme}, add this where you want it, then run torinao again:\n\n  <!-- torinao:${config.shots[0].name} -->\n  <!-- /torinao -->`);
   if (check && (changed || readme?.changed)) process.exitCode = 1;
 }
 
