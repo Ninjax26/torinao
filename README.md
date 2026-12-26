@@ -9,11 +9,24 @@ screenshot once, and it retakes the ones that changed.
 <img alt="A cursor types a customer's name, finds a refund and finishes the case" src="docs/shots/demo.webp" width="800">
 <!-- /torinao -->
 
-> Early version. Not on npm yet.
+## Start
+
+In your project's folder:
+
+```sh
+npx torinao init
+```
+
+It starts your app, finds its address and pages, checks whether dark mode looks different, and then writes
+`shots.yml`, marks a place in your README, adds the GitHub Action and takes the first pictures. Nothing you
+already have is overwritten.
+
+If it cannot tell how to start your app: `npx torinao init --start "make dev"`, or `--url http://localhost:8080`
+if the app is already running. `--no-action` leaves out the GitHub Action.
 
 ## Use it
 
-Add `shots.yml` to your project:
+`shots.yml` lists your pictures:
 
 ```yaml
 start: npm run dev
@@ -34,8 +47,8 @@ Mark where a picture goes in your README:
 <!-- /torinao -->
 ```
 
-Then run `torinao`. It starts your app, takes the pictures, saves the ones that changed in `docs/shots`,
-and fills in the README. `torinao check` saves nothing and exits with 1 if a picture is out of date.
+Then run `npx torinao`. It starts your app, takes the pictures, saves the ones that changed in `docs/shots`,
+and fills in the README. `npx torinao check` saves nothing and exits with 1 if a picture is out of date.
 
 ## Film a demo
 
@@ -66,7 +79,7 @@ Steps really happen in your app. Use demo data, not a live account.
 
 ## Let GitHub do it
 
-Save this as `.github/workflows/torinao.yml`. On a pull request, a comment shows each picture before and
+`init` adds this for you as `.github/workflows/torinao.yml`. On a pull request, a comment shows each picture before and
 after. When it is merged, the new pictures are committed for you.
 
 ```yaml
@@ -90,7 +103,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm ci              # whatever your app needs
-      - uses: Ninjax26/torinao@main
+      - uses: Ninjax26/torinao@v0
 
   publish:                       # can write, never runs your app
     needs: capture
@@ -100,7 +113,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - uses: Ninjax26/torinao/publish@main
+      - uses: Ninjax26/torinao/publish@v0
 ```
 
 - The second job checks everything the first one hands over against your `shots.yml`, and can only save

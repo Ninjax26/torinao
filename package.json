@@ -1,6 +1,6 @@
 {
   "name": "torinao",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Your README screenshots, always up to date.",
   "type": "module",
   "bin": {
@@ -13,7 +13,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p .",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p .",
     "test": "npm run build && node --test test/*.test.mjs",
     "prepublishOnly": "npm test"
   },
@@ -25,10 +25,14 @@
     "github-action"
   ],
   "license": "MIT",
+  "author": "Apoorv Pal",
+  "homepage": "https://github.com/Ninjax26/torinao#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/Ninjax26/torinao.git" },
+  "bugs": "https://github.com/Ninjax26/torinao/issues",
   "dependencies": {
     "gifenc": "^1.0.3",
     "pixelmatch": "^7.1.0",
-    "playwright": "^1.60.0",
+    "playwright": "1.66.0",
     "pngjs": "^7.0.0",
     "yaml": "^2.8.0"
   },

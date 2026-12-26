@@ -1,18 +1,26 @@
 #!/usr/bin/env node
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { ensureBrowser } from "./browser.js";
 import { ConfigError, loadConfig } from "./config.js";
+import { init } from "./init.js";
 import { updateReadme } from "./readme.js";
 import { run, type Result } from "./run.js";
 
 const HELP = `torinao: your README screenshots, always up to date.
 
+  torinao init       Set up this project: finds your app, writes shots.yml and the GitHub Action
   torinao            Take the pictures in shots.yml and save the ones that changed
   torinao check      Save nothing. Exit with 1 if a picture is out of date
 
   -c, --config <file>   Use another file instead of shots.yml
   --report <folder>     Put new pictures in this folder and change nothing else (used by the GitHub Action)
-  -h, --help            Show this help`;
+  -h, --help            Show this help
+
+For init:
+  --start <command>     How to start your app, if torinao guesses wrong
+  --url <address>       Where it answers
+  --no-action           Leave out the GitHub Action`;
 
 const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
 function line(result: Result) {
@@ -21,12 +29,17 @@ function line(result: Result) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return console.log(HELP);
   const command = positionals[0] ?? "run";
-  if (positionals.length > 1 || !["run", "check"].includes(command)) throw new ConfigError(`Unknown command "${positionals.join(" ")}".\n\n${HELP}`);
+  if (positionals.length > 1 || !["init", "run", "check"].includes(command)) throw new ConfigError(`Unknown command "${positionals.join(" ")}".\n\n${HELP}`);
   const path = resolve(values.config), check = command === "check", report = values.report === undefined ? "" : resolve(values.report), write = !check && !report;
   process.chdir(dirname(path));
+  if (command === "init") {
+    await ensureBrowser(text => console.log(`  ${text}`));
+    await init(process.cwd(), { start: values.start, url: values.url, action: !values["no-action"] }, text => console.log(`  ${text}`));
+    console.log("\nTaking the first pictures:");
+  }
   const config = await loadConfig(path);
   const results = await run(config, dirname(path), {
     write, report,
@@ -40,6 +53,7 @@ async function main() {
   for (const name of readme?.unknown ?? []) console.log(`${config.readme} asks for "${name}", but shots.yml has no shot with that name.`);
   if (readme?.changed) console.log(`${config.readme} ${write ? "updated" : "is out of date"}.`);
   if (readme && !readme.used.length && write) console.log(`\nTo show a picture in ${config.readme}, add this where you want it, then run torinao again:\n\n  <!-- torinao:${config.shots[0].name} -->\n  <!-- /torinao -->`);
+  if (command === "init") console.log("\nDone. Look at README.md, then commit everything. Edit shots.yml to add pages or a film.");
   if (check && (changed || readme?.changed)) process.exitCode = 1;
 }
 

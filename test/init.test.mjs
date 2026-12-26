@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, before, test } from "node:test";
+import { parse } from "yaml";
+import { parseConfig } from "../dist/config.js";
+import { init, look, markReadme, nameFor, shotsFile, workflowFile } from "../dist/init.js";
+import { printedUrl, startApp } from "../dist/server.js";
+
+const app = fileURLToPath(new URL("./desk-app.mjs", import.meta.url));
+let root; before(async () => { root = await mkdtemp(join(tmpdir(), "torinao-")); }); after(() => rm(root, { recursive: true, force: true }));
+
+test("the address is read from what dev servers print", () => {
+  assert.equal(printedUrl("  \x1b[32m➜\x1b[39m  Local:   \x1b[36mhttp://localhost:\x1b[1m5173\x1b[22m/\x1b[39m"), "http://localhost:5173");
+  assert.equal(printedUrl("- Network: http://192.168.1.4:3000\n- Local: http://0.0.0.0:3000"), "http://localhost:3000");
+  assert.equal(printedUrl("listening on https://127.0.0.1:8443/app"), "https://localhost:8443");
+  assert.equal(printedUrl("see https://example.com:80"), null);
+});
+test("one command sets up a project, and never touches what is there", async () => {
+  await writeFile(join(root, "app.mjs"), (await readFile(app, "utf8")).replace(".listen(Number(process.env.PORT))", ".listen(0, function () { console.log(`ready on http://localhost:${this.address().port}`); })"));
+  await writeFile(join(root, "package.json"), JSON.stringify({ name: "desk", scripts: { dev: "node app.mjs", build: "exit 1" } }));
+  await writeFile(join(root, "README.md"), "# Desk\n\nHelps people.\n\n## Use\n");
+  execFileSync("git", ["init", "-qb", "trunk"], { cwd: root });
+  const said = []; await init(root, { action: true }, text => said.push(text));
+  const config = parseConfig(await readFile(join(root, "shots.yml"), "utf8"));
+  assert.equal(config.start, "npm run dev"); assert.deepEqual(config.shots.map(shot => [shot.name, shot.themes.length]), [["home", 1]]);
+  await assert.rejects(fetch(config.url), "the app was stopped");
+  assert.match(await readFile(join(root, "shots.yml"), "utf8"), /# - name: done\n {2}# {3}page: \/done/);
+  assert.equal(await readFile(join(root, "README.md"), "utf8"), "# Desk\n\nHelps people.\n\n<!-- torinao:home -->\n<!-- /torinao -->\n\n## Use\n");
+  assert.deepEqual(parse(await readFile(join(root, ".github/workflows/torinao.yml"), "utf8")).on.push.branches, ["trunk"]);
+  await assert.rejects(init(root, { action: true }, () => {}), /already has a shots.yml/);
+});
+test("a project it cannot start gets a clear answer", async () => {
+  const empty = await mkdtemp(join(root, "empty-"));
+  assert.equal((await look(empty)).start, undefined);
+  await assert.rejects(init(empty, { action: true }, () => {}), /Could not tell how to start/);
+});
+test("the server behind the shell gets time to clean up", async () => {
+  const mark = join(root, "clean"), server = join(root, "slow.mjs");
+  await writeFile(server, `import{createServer}from"node:http";import{writeFileSync}from"node:fs";createServer((q,r)=>r.end()).listen(0,function(){console.log("http://localhost:"+this.address().port)});process.on("SIGTERM",()=>setTimeout(()=>{writeFileSync(${JSON.stringify(mark)},"yes"+(process.env.CLAUDECODE??""));process.exit()},700))`);
+  process.env.CLAUDECODE = "1";
+  const running = await startApp(`node ${server}; true`, null); await running.stop();
+  assert.equal(await readFile(mark, "utf8"), "yes");
+});
+test("the README marker goes below the title and its first paragraph", () => {
+  const mark = "<!-- torinao:home -->\n<!-- /torinao -->";
+  assert.equal(markReadme(null, "x"), `# x\n\n${mark}\n`);
+  assert.equal(markReadme("# A\n## B\n", "x"), `# A\n\n${mark}\n\n## B\n`);
+  assert.equal(markReadme("A\n===\n\nWords.\n", "x"), `A\n===\n\nWords.\n\n${mark}\n`);
+  assert.equal(markReadme("```sh\n# not a title\n```\nHi\n", "x"), `${mark}\n\n\`\`\`sh\n# not a title\n\`\`\`\nHi\n`);
+  assert.ok(!/[^\r]\n/.test(markReadme("# A\r\n\r\nHi\r\n", "x")));
+});
+test("odd names and addresses still give a valid shots.yml", () => {
+  const source = shotsFile({ name: "@me/app: \"1\"", manager: "npm", start: "FOO='a: b' npm run dev # x", hide: [] }, "http://localhost:1", { themes: ["light", "dark"], pages: ["/a/b", "/a-b", "/%E2%9C%93", "/x: y"] });
+  assert.equal(parseConfig(source).start, "FOO='a: b' npm run dev # x");
+  const open = source.replace(/^ {2}# (- name: (?!demo)|  page)/gm, "  $1");
+  assert.deepEqual(parseConfig(open).shots.map(shot => shot.name), ["home", "a-b", "page", "x-y"]);
+  assert.equal(nameFor("/%"), "page");
+});
+test("every package manager gets a valid workflow", () => {
+  for (const manager of ["npm", "pnpm", "yarn", "bun"]) for (const flag of [true, false]) {
+    const { jobs, permissions } = parse(workflowFile(manager, "main", { lock: flag, node: flag, berry: flag && manager === "yarn", pack: flag }));
+    assert.deepEqual(permissions, {}); assert.deepEqual(jobs.capture.permissions, { contents: "read" });
+    assert.ok(jobs.capture.steps.some(step => step.run?.startsWith(`${manager} `)));
+    assert.ok(!jobs.publish.steps.some(step => step.run));
+  }
+});
