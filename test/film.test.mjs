@@ -43,6 +43,16 @@ for (const format of ["gif", "webp"]) test(`a ${format} film is the same every t
 test("a step that cannot be done says which one", async () => {
   await assert.rejects(run(config("", "", "      - click: Find refund\n      - click: Launch rocket"), root), /Shot "refund".*step 2 \(click: Launch rocket\): could not find/);
 });
+test("something that appears after a fade is there when the picture is taken", async () => {
+  const { chromium } = await import("playwright"), { openStage } = await import("../dist/stage.js"), { variants } = await import("../dist/config.js"), { startApp } = await import("../dist/server.js");
+  const settings = parseConfig(`url: http://localhost:${port}\nshots:\n  - name: fade\n    page: /fade`), running = await startApp(`PORT=${port} node ${app}`, settings.url);
+  const browser = await chromium.launch({ channel: process.env.TORINAO_CHANNEL || undefined });
+  try {
+    const stage = await openStage(browser, settings, settings.shots[0], variants(settings.shots[0])[0]);
+    await stage.page.click("#next"); await stage.settle(600, 2); await stage.take();
+    assert.deepEqual(await stage.page.evaluate(() => [now.textContent, getComputedStyle(now).opacity]), ["Second", "1"]);
+  } finally { await browser.close(); await running.stop(); }
+});
 test("the camera stays inside the page and the cursor ends on its target", () => {
   const frames = toFrames([{ kind: "hold", scene: 0, ms: 500 }, { kind: "hold", scene: 0, ms: 500 }, { kind: "look", scene: 0, at: { x: 790, y: 5 } }, { kind: "travel", scene: 0, to: { x: 790, y: 5 } }, { kind: "press", scene: 0 }], { width: 800, height: 500 }, false);
   assert.equal(frames[0].ms, 1000);

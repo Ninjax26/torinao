@@ -87,14 +87,23 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
       for (let i = 0; i < 2; i++) await new Promise<void>(resolve => { new IntersectionObserver((_, observer) => { observer.disconnect(); resolve(); }).observe(document.documentElement); });
     });
     const step = async (ms: number) => { await drawn(); await page.clock.runFor(ms); await drawn(); };
+    // Browser animations do not follow the stopped clock. They are finished before every move of the
+    // clock, because the next thing often appears only after the last one has faded out.
+    const finishAnimations = () => page.evaluate(() => {
+      for (const animation of document.getAnimations()) {
+        if (animation.playState !== "running" || animation.timeline !== document.timeline || animation.effect?.getComputedTiming().endTime === Infinity) continue;
+        try { animation.finish(); } catch { /* it cannot be finished, such as one playing backwards forever */ }
+      }
+    });
     const settle = async (ms: number, passes = 1) => {
       // More than one pass, because the first often starts new requests.
       for (let pass = 0; pass < passes; pass++) {
         await quiet();
         await drawn();
-        for (let t = 0; t < ms; t += TICK) await page.clock.runFor(TICK);
+        for (let t = 0; t < ms; t += TICK) { await finishAnimations(); await page.clock.runFor(TICK); }
       }
       await quiet();
+      await finishAnimations();
       await drawn();
       await page.evaluate(async () => {
         await document.fonts.ready;

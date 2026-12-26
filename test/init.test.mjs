@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { parse } from "yaml";
 import { parseConfig } from "../dist/config.js";
-import { init, look, markReadme, nameFor, shotsFile, workflowFile } from "../dist/init.js";
+import { init, look, markReadme, nameFor, shotsFile, titleOf, workflowFile } from "../dist/init.js";
 import { printedUrl, startApp } from "../dist/server.js";
 
 const app = fileURLToPath(new URL("./desk-app.mjs", import.meta.url));
@@ -52,6 +52,11 @@ test("the README marker goes below the title and its first paragraph", () => {
   assert.equal(markReadme("A\n===\n\nWords.\n", "x"), `A\n===\n\nWords.\n\n${mark}\n`);
   assert.equal(markReadme("```sh\n# not a title\n```\nHi\n", "x"), `${mark}\n\n\`\`\`sh\n# not a title\n\`\`\`\nHi\n`);
   assert.ok(!/[^\r]\n/.test(markReadme("# A\r\n\r\nHi\r\n", "x")));
+});
+test("the project's own title is used for descriptions", () => {
+  assert.equal(titleOf("# ConceptGraph\n"), "ConceptGraph");
+  assert.equal(titleOf("# 🚀 [My **App**](https://x.y) — a tool\n"), "My App");
+  assert.equal(titleOf("```\n# comment\n```\nno title"), null); assert.equal(titleOf(null), null);
 });
 test("odd names and addresses still give a valid shots.yml", () => {
   const source = shotsFile({ name: "@me/app: \"1\"", manager: "npm", start: "FOO='a: b' npm run dev # x", hide: [] }, "http://localhost:1", { themes: ["light", "dark"], pages: ["/a/b", "/a-b", "/%E2%9C%93", "/x: y"] });

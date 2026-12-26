@@ -64,6 +64,13 @@ export function shotsFile({ name, start, hide }: Project, url: string, { themes,
   ].join("\n");
 }
 
+// The project's own name for itself is usually nicer than the one in package.json.
+export function titleOf(readme: string | null): string | null {
+  const line = readme?.replace(/^(```|~~~)[\s\S]*?^\1/gm, "").match(/^# +(.+)$/m)?.[1] ?? "";
+  const plain = line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]*>|[*_`#]|\p{Extended_Pictographic}|\uFE0F/gu, "").trim().split(/ [-–—|:] |: /)[0].trim();
+  return plain && plain.length <= 40 ? plain : null;
+}
+
 // Puts the marker below the title and its first paragraph.
 export function markReadme(source: string | null, name: string): string {
   const marker = "<!-- torinao:home -->\n<!-- /torinao -->";
@@ -141,11 +148,12 @@ export async function init(root: string, options: { start?: string; url?: string
   } finally { await app.stop(); }
   say(seen.themes.length > 1 ? "It has a light and a dark look, so both are taken." : "Light and dark look the same, so one picture is enough.");
 
+  const names = ["README.md", "readme.md", "Readme.md"], path = join(root, names.find(name => existsSync(join(root, name))) ?? names[0]);
+  const readme = await readFile(path, "utf8").catch(() => null);
+  project.name = titleOf(readme) ?? project.name;
   await writeFile(join(root, "shots.yml"), shotsFile(project, app.url, seen), { flag: "wx" });
   say("Made shots.yml");
 
-  const names = ["README.md", "readme.md", "Readme.md"], path = join(root, names.find(name => existsSync(join(root, name))) ?? names[0]);
-  const readme = await readFile(path, "utf8").catch(() => null);
   if (!readme?.includes("<!-- torinao:")) { await writeFile(path, markReadme(readme, project.name)); say(`${readme === null ? "Made" : "Added a place for the picture to"} ${basename(path)}`); }
 
   if (!options.action) return;

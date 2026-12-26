@@ -6,6 +6,8 @@ createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/answer") return setTimeout(() => res.end(`Refund ready for ${url.searchParams.get("who")}`), 200 + Math.random() * 700);
   res.setHeader("content-type", "text/html");
+  // Shows the next thing only after the last one has faded out, like many animation libraries do.
+  if (url.pathname === "/fade") return res.end(`${style}<button id=next>Next</button><h1 id=now>First</h1><script>next.onclick=()=>{now.animate({opacity:[1,0]},{duration:400,fill:"forwards"}).onfinish=()=>requestAnimationFrame(()=>{now.textContent="Second";now.getAnimations().forEach(a=>a.cancel());now.animate({opacity:[0,1]},400)})}</script>`);
   if (url.pathname === "/done") return res.end(`${style}<h1>All done</h1><p class=email>secret@example.com</p>`);
   res.end(`${style}<h1>Support desk</h1><label>Customer <input id=who></label> <button id=go>Find refund</button><p id=out></p><p class=email>secret@example.com</p>
 <p class=far><a href=/done>Finish the case</a></p><script>go.onclick=async()=>{out.textContent="Looking…";const r=await(await fetch("/answer?who="+who.value)).text();setTimeout(()=>out.textContent=r,300)}</script>`);
