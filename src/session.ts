@@ -185,7 +185,7 @@ function watch() {
     return path(el);
   };
   const real = (event: Event) => { const el = event.composedPath()[0] as Element | undefined; return event.isTrusted && el instanceof Element && !event.composedPath().includes(host) ? el : null; };
-  const isText = (el: Element): el is HTMLInputElement => el.matches("textarea,[contenteditable=true],[contenteditable=''],input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=file],[type=range],[type=color])");
+  const isText = (el: Element): el is HTMLInputElement => el.matches("textarea,[contenteditable=true],[contenteditable=''],input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=file])");
 
   addEventListener("click", event => {
     const el = real(event); if (!el) return;

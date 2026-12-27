@@ -43,6 +43,16 @@ for (const format of ["gif", "webp"]) test(`a ${format} film is the same every t
 test("a step that cannot be done says which one", async () => {
   await assert.rejects(run(config("", "", "      - click: Find refund\n      - click: Launch rocket"), root), /Shot "refund".*step 2 \(click: Launch rocket\): could not find/);
 });
+for (const target of ["Open in a tab", "Pop up"]) test(`a page that opens in a new tab is filmed: ${target}`, async () => {
+  const settings = config("    page: /tabs\n", "", `      - click: ${target}\n      - wait: All done`), [first] = await run(settings, root); assert.ok(first.steady);
+  const [again] = await run(settings, root); assert.deepEqual([again.changed, again.share], [false, 0]);
+});
+test("colours, dates and sliders are set without the browser's own picker", async () => {
+  const steps = `      - type: { into: Paint, text: "#1F8A4C" }\n      - type: { into: Due, text: "2025-01-31" }\n      - wait: Due 2025-01-31\n      - type: { into: Size, text: "7" }\n      - wait: Size 7`;
+  const [first] = await run(config("    page: /tabs\n", "", steps), root); assert.ok(first.steady);
+  await assert.rejects(run(config("    page: /tabs\n", "", `      - type: { into: Paint, text: greenish }`), root), /"greenish" does not fit a color field\. It takes text such as #1f8a4c/);
+  await assert.rejects(run(config("    page: /tabs\n", "", `      - type: { into: Size, text: "70" }`), root), /"70" does not fit a range field/);
+});
 test("something that appears after a fade is there when the picture is taken", async () => {
   const { chromium } = await import("playwright"), { openStage } = await import("../dist/stage.js"), { variants } = await import("../dist/config.js"), { startApp } = await import("../dist/server.js");
   const settings = parseConfig(`url: http://localhost:${port}\nshots:\n  - name: fade\n    page: /fade`), running = await startApp(`PORT=${port} node ${app}`, settings.url);

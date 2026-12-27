@@ -83,6 +83,16 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
       Math.random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
       if (location.origin === origin) for (const [key, value] of storage) { try { localStorage.setItem(key, value); } catch { /* storage is blocked */ } }
       if (location.origin === origin && !sessionStorage.length) for (const { name, value } of session) { try { sessionStorage.setItem(name, value); } catch { /* storage is blocked */ } }
+      // A film shows one tab, so a page of the same app that would open in a new one opens in this one.
+      const here = (address: string) => { try { return new URL(address, location.href).origin === location.origin; } catch { return false; } };
+      const open = window.open;
+      window.open = (address, target, features) => {
+        if (!address || !here(String(address)) || target === "_self") return open.call(window, address, target, features);
+        location.assign(address); return /noopener|noreferrer/.test(features ?? "") ? null : window;
+      };
+      const stay = (el: Element | null | undefined, address: string) => { if (el?.getAttribute("target") && !el.hasAttribute("download") && here(address)) el.setAttribute("target", "_self"); };
+      addEventListener("click", event => { const link = (event.composedPath()[0] as Element).closest?.<HTMLAnchorElement>("a[href]"); stay(link, link?.href ?? ""); }, true);
+      addEventListener("submit", event => { const form = event.target as HTMLFormElement; stay(form, form.getAttribute("action") ?? location.href); }, true);
       if (rules) {
         const sheet = new CSSStyleSheet(); sheet.replaceSync(rules);
         const cover = () => { if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; };

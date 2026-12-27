@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+### Added
+
+- Films follow a page of your app that opens in a new tab.
+- `type` sets colour, date, time and slider fields, and `record` writes them down. The browser's own picker is not shown.
+
 ## 0.5.2
 
 ### Fixed

@@ -99,6 +99,15 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         const item = await find(stage, step.target, true);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
+        // The browser shows its own picker for these, so the value is set at once.
+        const picked = await item.evaluate(el => el instanceof HTMLInputElement && /^(color|range|date|time|month|week|datetime-local)$/.test(el.type) ? el.type : null);
+        if (picked) {
+          const looks: Record<string, string> = { color: "#1f8a4c", date: "2025-01-31", time: "14:30", month: "2025-01", week: "2025-W05", "datetime-local": "2025-01-31T14:30", range: "a number between its lowest and highest" };
+          const wanted = picked === "color" ? step.text.toLowerCase() : step.text;
+          // The browser turns a colour it does not know into black, and moves a number that is too high, without a word.
+          await item.fill(wanted, { timeout: 5000 }).then(async () => { if (await item.inputValue() !== wanted && picked !== "time" && picked !== "datetime-local") throw new Error(); }).catch(() => { throw new Error(`"${step.text}" does not fit a ${picked} field. It takes ${picked === "range" ? "" : "text such as "}${looks[picked]}.`); });
+          await after(900); continue;
+        }
         await item.click({ timeout: 10_000 });
         // What is already in the field is replaced.
         if (await item.evaluate(el => ((el as HTMLInputElement).value ?? el.textContent ?? "") !== "")) await page.keyboard.press("ControlOrMeta+a");
