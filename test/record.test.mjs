@@ -87,6 +87,23 @@ test("secrets are removed, and ordinary words are not", () => {
   cleaner.secret("cookie-only-the-server-reads"); assert.equal(cleaner.sweep('{"x":"cookie-only-the-server-reads","y":"a8f7s6d5f4g3h2j1k0"}'), `{"x":"${REMOVED}","y":"${REMOVED}"}`);
   const twice = cleaner.json(JSON.stringify(out)); assert.equal(twice, JSON.stringify(out));
 });
+test("numeric secrets and values containing the redaction marker are still removed", () => {
+  const cleaner = new Cleaner();
+  const result = cleaner.value({ otp: 123456, cvv: 123, total: 123456, password: REMOVED + "-sample" });
+  assert.deepEqual(result, { otp: REMOVED, cvv: REMOVED, total: 123456, password: REMOVED });
+  assert.deepEqual(cleaner.value(result), result);
+});
+test("form bodies and embedded authorization headers lose their credentials", () => {
+  const cleaner = new Cleaner();
+  assert.equal(cleaner.json("password=mockOnly&name=demo"), "password=" + REMOVED + "&name=demo");
+  assert.equal(cleaner.json("name=demo&pass%77ord=other+example"), "name=demo&pass%77ord=" + REMOVED);
+  for (const scheme of ["Bearer", "Basic"]) {
+    const prefix = "Authorization: " + scheme + " ";
+    const result = cleaner.text(prefix + "invented.demo.value\nAccept: text/plain");
+    assert.equal(result, prefix + REMOVED + "\nAccept: text/plain");
+    assert.equal(cleaner.text(result), result);
+  }
+});
 test("codes are found by how they look, and get the same stand-in everywhere", () => {
   const cleaner = new Cleaner(), id = "x7Kp2mQ9vT4sLw8RbN3z", out = cleaner.value({ bearer: "abc-def", csrf: "short1", passwordHash: "h", id, link: `https://app.test/items/${id}?token=t1&page=2`, key: "q9w8e7r6t5y4u3i2o1p0", hook: `https://hooks.slack.com/services/T0/B0/${id}`, file: "https://s3.test/a.pdf?X-Amz-Signature=5f6e" });
   assert.deepEqual([out.bearer, out.csrf, out.passwordHash], [REMOVED, REMOVED, REMOVED]); assert.match(out.id, /^torinao-[a-z]{10}$/);
