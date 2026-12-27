@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1
+
+### Fixed
+
+- The recorder now removes credentials from more embedded Base64 values and handles email addresses containing a plus sign. Review saved recordings before sharing them. Automatic cleaning can still miss secrets.
+- Replay keeps ordinary query filters distinct and finds saved responses for URLs containing IDs followed by file extensions.
+- Cleaning numeric session IDs preserves valid JSON. Long values are faster to process, and fewer dates and SVG paths are mistaken for secrets.
+- Torinao stops the app when the terminal closes or you interrupt the command. Browser startup failures now give clearer guidance, including the matching Playwright install command.
+
+If you recorded with 0.5.0, check existing recordings before sharing them. Upgrading does not clean previously saved files.
+
 ## 0.5.0
 
 First public release.
