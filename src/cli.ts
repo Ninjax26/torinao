@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ensureBrowser } from "./browser.js";
+import { ensureBrowser, INSTALL } from "./browser.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { init } from "./init.js";
 import { updateReadme } from "./readme.js";
@@ -74,6 +74,6 @@ async function main() {
 
 main().catch((error: Error) => {
   const missing = /Executable doesn't exist/.test(error.message);
-  console.error(missing ? "The browser is not installed yet. Run: npx playwright install chromium" : error.message);
+  console.error(missing ? `The browser is not installed yet. Run: ${INSTALL}` : error.message);
   process.exitCode = 2;
 });

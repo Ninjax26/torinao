@@ -44,9 +44,15 @@ export async function startApp(command: string | undefined, url: string | null, 
       try { process.kill(-child.pid!, 0); } catch { return; }
     }
   };
+  // The app has a process group of its own, so closing the terminal or pressing Ctrl+C does not reach it.
+  const ENDS = ["SIGINT", "SIGTERM", "SIGHUP"] as const; let told = false;
+  const interrupted = (name: NodeJS.Signals) => { told = true; signal("SIGTERM"); if (!process.listenerCount(name)) process.exit(130); };
+  for (const name of ENDS) process.once(name, interrupted);
   const stop = async () => {
+    for (const name of ENDS) process.off(name, interrupted);
     if (child.pid === undefined) return;
-    signal("SIGTERM"); await gone(6000);
+    if (!told) signal("SIGTERM");
+    await gone(6000);
     signal("SIGKILL"); await gone(1000);
   };
 

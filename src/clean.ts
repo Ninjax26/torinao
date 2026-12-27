@@ -6,10 +6,14 @@ const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|secret|token$|jwt$
 const RANDOM = /^(?=.*\d)(?=.*[a-z])[\w+/=.~-]{16,}$/i, KNOWN = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$|^\d{4}-\d\d-\d\dT|^https?:|@/i;
 // In an address, these belong to a sign-in that is being finished.
 const IN_ADDRESS = /^(code|state|nonce|key)$|^x-(amz|goog)-/i;
+// But state=in_progress and key=created_at only filter or sort a list, and code=US is a country.
+const ordinary = (name: string, value: string) => /^(state|key)$/i.test(name) ? /^[a-z]{1,14}([ _.-][a-z]{1,14})*$/i.test(value) : /^code$/i.test(name) && /^[a-z]{2,3}$/i.test(value);
 // Keys and codes jump between capitals, small letters and digits all the time. Words, names of things and dates do not.
 const jumpy = (text: string) => text.length / (text.match(/[A-Z]?[a-z]+|[A-Z]+|\d+/g)?.length ?? 1);
 export const isCode = (text: string) => {
   if (!/[a-z]/i.test(text) || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text)) return false;
+  // Dates such as 20241227T100000Z, and the lines of a drawing such as M3-3V5a2-2H5V3h14v14z.
+  if (/^\d{8}T\d{6}Z?$/.test(text) || /^[mlhvcsqtaz\d-]+$/i.test(text)) return false;
   const parts = text.split(/[-_]/), whole = parts.join(""), mixed = /\d/.test(whole) && /[a-z]/.test(whole) && /[A-Z]/.test(whole);
   // Names such as isIPv4MappedAddress jump too, but are mostly made of words.
   const words = whole.match(/[A-Z]?[a-z]{3,}/g) ?? [];
@@ -19,11 +23,15 @@ export const isCode = (text: string) => {
 const JWT = /\beyJ[\w-]{6,}\.([\w-]+)\.[\w-]*/;
 // Files inside text, such as a picture, are left alone. So are file names, because the app's own server has to find them.
 const FILE = /data:[\w/+.-]+;base64,[\w+/=]+|[A-Za-z\d+/]{200,}={0,2}/, CODE = /(?<![\w-])[\w-]{16,}(?![\w-])(?!\.\w{2,5}\b)/;
-const PIECE = new RegExp(`${JWT.source}|${FILE.source}|${CODE.source}`, "g");
+// Base64 that starts like JSON. It may hold a whole login.
+const PACKED = /(?<![\w+/-])(?:base64-)?(?:eyJ|W3si)[\w+/-]{8,}={0,2}/;
+const PIECE = new RegExp(`${JWT.source}|${PACKED.source}|${FILE.source}|${CODE.source}`, "g");
+// In the address of a request, a file name is cleaned too. The app may have built it from an id that has a stand-in now.
+const CODE_IN_REQUEST = /(?<![\w%-])[\w-]{16,}(?![\w-])/g;
 const KEYS = /\b(sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bAKIA[0-9A-Z]{16}\b|(?<!firebase:\w{1,30}:)\bAIza[\w-]{30,}|\bxox[abprs]-[\w-]{10,}|\bya29\.[\w-]{20,}|\bglpat-[\w-]{16,}/g;
 const IN_TEXT = /((?:^|[?&#;])([\w.%-]+)=)([^&\s"'<>#\\]+)/gm;
 const AUTH_HEADER = /(\bAuthorization:[ \t]*(?:Bearer|Basic)[ \t]+)([^\s"',;<>\\]+)/gi;
-const EMAIL = /\b[\w.+-]+(@|%40)[\w-]+(?:\.[\w-]+)+\b/g;
+const EMAIL = /\b(?:[\w.+-]|%2B){1,64}(@|%40)[\w-]+(?:\.[\w-]+)+\b/g;
 export const REMOVED = "removed-by-torinao";
 
 export class Cleaner {
@@ -36,14 +44,18 @@ export class Cleaner {
   private remove(value: string): string { if (value === REMOVED) return value; this.secret(value); this.removed++; return REMOVED; }
   // The last look at a finished file: the same secret may also be somewhere it was not named as one.
   sweep(source: string): string {
-    for (const secret of [...this.secrets].sort((a, b) => b.length - a.length)) for (const form of new Set([secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)])) {
-      if (source.includes(form)) { source = source.replaceAll(form, REMOVED); this.removed++; }
+    for (const secret of [...this.secrets].sort((a, b) => b.length - a.length)) {
+      // A number stays a number, and is not looked for inside a longer one, or the answer could no longer be read.
+      if (/^\d+$/.test(secret)) { source = source.replace(new RegExp(`(?<!\\d)${secret}(?!\\d)`, "g"), () => { this.removed++; return "1".repeat(secret.length); }); continue; }
+      for (const form of new Set([secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)])) {
+        if (source.includes(form)) { source = source.replaceAll(form, REMOVED); this.removed++; }
+      }
     }
     return source;
   }
 
   private email(address: string, at: string): string {
-    const key = address.toLowerCase().replace("%40", "@");
+    const key = address.toLowerCase().replace("%40", "@").replaceAll("%2b", "+");
     if (key.endsWith("@example.com")) return address;
     if (!this.people.has(key)) this.people.set(key, `person${this.people.size + 1}`);
     return `${this.people.get(key)}${at}example.com`;
@@ -59,8 +71,8 @@ export class Cleaner {
   // A code may open something, or only be the number of a thing. It gets a stand-in that is the same everywhere,
   // because an app often uses it to ask for the next thing.
   private code(code: string, before: string): string {
-    // Firebase finds its login by a name that holds the app's public key. Base64 that holds JSON is cleaned in wrapped().
-    if (!isCode(code) || /^(base64-)?(eyJ|W3si)/.test(code) || /firebase:\w+:$/.test(before)) return code;
+    // Firebase finds its login by a name that holds the app's public key.
+    if (!isCode(code) || /firebase:\w+:$/.test(before)) return code;
     return `torinao-${[...createHash("sha256").update(code).digest().subarray(0, 10)].map(byte => String.fromCharCode(97 + byte % 26)).join("")}`;
   }
   text(source: string): string {
@@ -72,7 +84,7 @@ export class Cleaner {
         return SECRET.test(field) || /^x-(amz|goog)-/i.test(field) ? start + this.remove(value) : all;
       })
       .replace(KEYS, key => this.remove(key)).replace(EMAIL, (address, at: string) => this.email(address, at))
-      .replace(PIECE, (piece, payload: string | undefined, at: number, whole: string) => payload !== undefined ? this.jwt(piece, payload) : /[+/;,]/.test(piece) ? piece : this.code(piece, whole.slice(Math.max(0, at - 40), at)));
+      .replace(PIECE, (piece, payload: string | undefined, at: number, whole: string) => payload !== undefined ? this.jwt(piece, payload) : (/^(base64-)?(eyJ|W3si)/.test(piece) ? this.wrapped(piece, false) : null) ?? (/[+/;,]/.test(piece) ? piece : this.code(piece, whole.slice(Math.max(0, at - 40), at))));
   }
   // Text that may hold JSON, such as an answer or something an app keeps in the browser. Some apps wrap it in base64 or in % codes.
   private wrapped(source: string, inSecret: boolean): string | null {
@@ -104,9 +116,11 @@ export class Cleaner {
   url(source: string): string {
     const url = new URL(source); url.username = url.password = ""; url.hash = "";
     for (const [name, value] of [...url.searchParams]) {
-      const next = SECRET.test(name) || IN_ADDRESS.test(name) ? this.remove(value) : this.text(value);
+      const next = SECRET.test(name) || IN_ADDRESS.test(name) && !ordinary(name, value) ? this.remove(value) : this.text(value);
       if (next !== value) url.searchParams.set(name, next);
     }
     return this.text(url.href);
   }
+  // The address of a request, both when it is saved and when the answer to it is looked up.
+  request(source: string): string { return this.url(source).replace(CODE_IN_REQUEST, code => /^(base64-)?(eyJ|W3si)/.test(code) ? code : this.code(code, "")); }
 }

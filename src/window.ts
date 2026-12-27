@@ -23,16 +23,17 @@ export class Window {
   private readonly interrupted = () => { this.child.kill("SIGKILL"); try { rmSync(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* nothing more can be done */ } process.exit(130); };
   readonly closed: Promise<void>;
   private constructor(private readonly child: ChildProcess, private readonly profile: string, readonly port: number) {
-    this.closed = new Promise(resolve => { if (child.exitCode !== null) resolve(); else child.once("exit", () => resolve()); });
+    this.closed = new Promise(resolve => { if (child.exitCode !== null || child.signalCode) resolve(); else child.once("exit", () => resolve()); });
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, this.interrupted);
   }
 
-  static async open(url: string, { width, height }: { width: number; height: number }, headless = false): Promise<Window> {
+  // program is another browser to start. Only the tests use it, to see what happens when a browser does not start.
+  static async open(url: string, { width, height }: { width: number; height: number }, headless = false, program?: string): Promise<Window> {
     // Ubuntu can restrict user namespaces for browsers outside its system profiles.
     // Prefer system Chrome there even for headless recorder tests.
-    const installed = !headless || process.platform === "linux" ? INSTALLED.find(path => existsSync(path)) : undefined;
+    const installed = program ? undefined : !headless || process.platform === "linux" ? INSTALLED.find(path => existsSync(path)) : undefined;
     const profile = await mkdtemp(join(tmpdir(), "torinao-window-")), port = await freePort();
-    const child = spawn(installed ?? chromium.executablePath(), [
+    const child = spawn(program ?? installed ?? chromium.executablePath(), [
       `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height + 90}`,
       ...(installed ? [] : ["--use-mock-keychain", "--password-store=basic"]), ...(headless ? ["--headless=new"] : []), ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), url,
     ], { stdio: ["ignore", "ignore", "pipe"] });
@@ -52,8 +53,10 @@ export class Window {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     const reason = failure || diagnostic || child.signalCode || (child.exitCode === null ? "startup timed out" : `exit ${child.exitCode}`);
-    child.kill("SIGKILL"); await rm(profile, { recursive: true, force: true });
-    throw new Error(`The browser window could not be opened. ${installed ? "System Chrome" : "Playwright Chromium"} on ${process.platform}: ${reason}.`);
+    // It has to be gone before its files can be. A program that never started has no exit to wait for.
+    if (child.pid !== undefined && child.exitCode === null && !child.signalCode) { const gone = new Promise(resolve => child.once("exit", resolve)); child.kill("SIGKILL"); await gone; }
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+    throw new Error(`The browser window could not be opened. ${installed ? "System Chrome" : "Playwright Chromium"} on ${process.platform}: ${reason}.${diagnostic && !installed ? " Install Google Chrome, then record again." : ""}`);
   }
   async attach(): Promise<Browser> { return this.browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`); }
   async close() {

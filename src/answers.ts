@@ -56,7 +56,7 @@ export async function replay(context: BrowserContext, saved: Saved, app: string)
   await context.route(url => /^https?:$/.test(url.protocol), async (route: Route) => {
     const request = route.request();
     if (!isAnswer(request, app)) return route.fallback();
-    const answer = book.find(request.method(), cleaner.url(request.url()), askOf(request, cleaner));
+    const answer = book.find(request.method(), cleaner.request(request.url()), askOf(request, cleaner));
     if (answer) {
       const origin = request.headers().origin;
       return route.fulfill({

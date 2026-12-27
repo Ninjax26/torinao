@@ -86,7 +86,7 @@ export class Session {
       if (data.length > MOST) { this.notes.add(`${where} is larger than 8 MB, so it was not saved.`); return; }
       const readable = /json|text|xml|x-ndjson|event-stream|urlencoded/.test(type) || !type;
       const ask = askOf(request, this.cleaner);
-      this.answers.push({ order, answer: { method: request.method(), url: this.cleaner.url(request.url()), ...(ask === undefined ? {} : { ask }), status: response.status(), type, body: readable ? this.cleaner.json(data.toString("utf8")) : data.toString("base64"), ...(readable ? {} : { binary: true as const }) } });
+      this.answers.push({ order, answer: { method: request.method(), url: this.cleaner.request(request.url()), ...(ask === undefined ? {} : { ask }), status: response.status(), type, body: readable ? this.cleaner.json(data.toString("utf8")) : data.toString("base64"), ...(readable ? {} : { binary: true as const }) } });
     })();
     this.work.set(job, where); void job.finally(() => this.work.delete(job));
   }
