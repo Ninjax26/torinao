@@ -15,6 +15,9 @@ import { openStage } from "../dist/stage.js";
 import { Window } from "../dist/window.js";
 import { loginApp } from "./login-app.mjs";
 
+// Made-up keys, in two parts, so that scanners do not take them for real ones.
+const fake = (start, rest) => start + rest;
+
 // What a person does in the window before pressing Enter.
 const inWindow = use => async port => { const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); try { await use(browser.contexts()[0].pages()[0]); } finally { await browser.close(); } };
 
@@ -40,6 +43,7 @@ async function record() {
   }), use: async session => {
     const { page } = session; await page.getByText("engines.pdf").waitFor();
     await page.getByRole("link").click();
+    await page.getByLabel("Due").focus(); await page.keyboard.type("01012025"); // January 1 works with either day-first or month-first input.
     await page.getByLabel("Mode").focus(); await page.keyboard.press("c"); // On a Mac the arrow keys only open the list, so the first letter picks it.
     await page.getByPlaceholder("Ask a question").click(); await page.keyboard.type("What is an engine?"); await page.getByRole("button", { name: "Ask", exact: true }).click();
     await page.getByText("Status: done").waitFor();
@@ -58,7 +62,7 @@ test("someone signs in and uses the app, and only the part after Start is kept",
   const yml = await readFile(path, "utf8"), shot = parseConfig(yml).shots[1];
   assert.ok(!yml.includes("lovelace")); assert.match(yml, /^# my pictures\n[\s\S]*- name: home # keep this/);
   assert.deepEqual(shot.steps, [
-    { kind: "click", target: "person1@example.com" }, { kind: "choose", target: "Mode", option: "Careful" }, { kind: "type", target: "Ask a question", text: "What is an engine?" }, { kind: "click", target: "Ask" }, { kind: "click", target: "css=body > main > button:nth-of-type(4)" }, { kind: "click", target: "Compare (all) 1/3 run" },
+    { kind: "click", target: "person1@example.com" }, { kind: "type", target: "Due", text: "2025-01-01" }, { kind: "choose", target: "Mode", option: "Careful" }, { kind: "type", target: "Ask a question", text: "What is an engine?" }, { kind: "click", target: "Ask" }, { kind: "click", target: "css=body > main > button:nth-of-type(4)" }, { kind: "click", target: "Compare (all) 1/3 run" },
   ]);
   const file = await readFile(join(root, ".torinao/workspace.json"), "utf8");
   for (const secret of ["hunter2", "REALSIGNATURE", "refresh-me-forever", "lovelace.org", "/login"]) assert.ok(!file.includes(secret), secret);
@@ -109,7 +113,7 @@ test("a browser that does not start says why at once, and leaves nothing behind"
 });
 test("secrets are removed, and ordinary words are not", () => {
   const cleaner = new Cleaner(), jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from('{"email":"me@corp.io","role":"admin"}').toString("base64url")}.abc-DEF_123`;
-  const out = cleaner.value({ access_token: jwt, apiKey: "k", password: "p", total_tokens: "12", tokenizer: "gpt", state: "ready", code: "MATH1", bio: `mail me@corp.io or you@corp.io key sk-proj-abcdefghijklmnopqrst`, nested: JSON.stringify({ refresh_token: "r" }), n: 5, no: null });
+  const out = cleaner.value({ access_token: jwt, apiKey: "k", password: "p", total_tokens: "12", tokenizer: "gpt", state: "ready", code: "MATH1", bio: `mail me@corp.io or you@corp.io key ${fake("sk-", "proj-abcdefghijklmnopqrst")}`, nested: JSON.stringify({ refresh_token: "r" }), n: 5, no: null });
   assert.deepEqual([out.apiKey, out.password, out.total_tokens, out.tokenizer, out.state, out.code, out.n, out.no], [REMOVED, REMOVED, "12", "gpt", "ready", "MATH1", 5, null]);
   assert.deepEqual(JSON.parse(Buffer.from(out.access_token.split(".")[1], "base64url")), { email: "person1@example.com", role: "admin" }); assert.ok(out.access_token.endsWith(`.${REMOVED}`));
   assert.equal(out.bio, `mail person1@example.com or person2@example.com key ${REMOVED}`); assert.equal(JSON.parse(out.nested).refresh_token, REMOVED);

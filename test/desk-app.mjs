@@ -8,6 +8,7 @@ createServer((req, res) => {
   res.setHeader("content-type", "text/html");
   // Shows the next thing only after the last one has faded out, like many animation libraries do.
   if (url.pathname === "/fade") return res.end(`${style}<button id=next>Next</button><h1 id=now>First</h1><script>next.onclick=()=>{now.animate({opacity:[1,0]},{duration:400,fill:"forwards"}).onfinish=()=>requestAnimationFrame(()=>{now.textContent="Second";now.getAnimations().forEach(a=>a.cancel());now.animate({opacity:[0,1]},400)})}</script>`);
+  if (url.pathname === "/tabs") return res.end(`${style}<h1>Tabs</h1><a href=/done target=_blank rel=noopener>Open in a tab</a> <button onclick="const tab=window.open('/done','_blank');tab.focus()">Pop up</button> <label>Paint <input type=color value=#ffffff oninput="document.body.style.background=this.value"></label> <label>Due <input type=date onchange="out.textContent='Due '+this.value"></label> <label>Size <input type=range min=0 max=10 oninput="out.textContent='Size '+this.value"></label><p id=out></p>`);
   if (url.pathname === "/done") return res.end(`${style}<h1>All done</h1><p class=email>secret@example.com</p>`);
   res.end(`${style}<h1>Support desk</h1><label>Customer <input id=who></label> <button id=go>Find refund</button><p id=out></p><p class=email>secret@example.com</p>
 <p class=far><a href=/done>Finish the case</a></p><script>go.onclick=async()=>{out.textContent="Looking…";const r=await(await fetch("/answer?who="+who.value)).text();setTimeout(()=>out.textContent=r,300)}</script>`);

@@ -119,7 +119,7 @@ Another example:
 | Step | What it does |
 |---|---|
 | `click`, `hover`, `scroll` | Goes to words on the page, or to a CSS selector such as `#save` |
-| `type` | Types `text` into the field named by `into` |
+| `type` | Types `text` into the field named by `into`. Sets colours (`#1f8a4c`), dates (`2025-01-31`) and sliders too |
 | `choose` | Picks `option` in the list named by `from` |
 | `upload` | Puts `file` into the field named by `into` |
 | `press` | Presses a key, such as `Enter` |
@@ -185,6 +185,8 @@ jobs:
 - **Recording on Ubuntu 23.10 or newer** needs Google Chrome installed. Ubuntu does not let the browser Torinao downloads
   protect itself, so it does not start for `record`. Taking pictures and films works without Chrome.
 - **Google sign-in** while recording may be refused by Google. Use another way to sign in, or a demo account.
+- **One tab.** A page of your app that opens in a new tab is shown in the same one, and the film does not go back by itself.
+  Links to other sites are not followed into a new tab.
 - **Speed.** A short film takes about half a minute, because each moment is photographed until it holds still.
 - **Repository size.** Every retaken film adds up to a megabyte to your Git history.
 - **Pull requests from forks** are filmed but get no comment, because GitHub gives them no write access.
