@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,17 @@ test("the server behind the shell gets time to clean up", async () => {
   process.env.CLAUDECODE = "1";
   const running = await startApp(`node ${server}; true`, null); await running.stop();
   assert.equal(await readFile(mark, "utf8"), "yes");
+});
+for (const name of ["SIGINT", "SIGHUP"]) test(`the app does not stay behind when torinao gets ${name}`, async () => {
+  const server = join(root, "stay.mjs");
+  await writeFile(server, `import{createServer}from"node:http";createServer((q,r)=>r.end()).listen(0,function(){console.log("http://localhost:"+this.address().port)});setTimeout(()=>process.exit(),20000)`);
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `const { startApp } = await import(${JSON.stringify(new URL("../dist/server.js", import.meta.url).href)}); console.log((await startApp(${JSON.stringify(`node ${server}`)}, null)).url); setInterval(() => {}, 1000);`]);
+  const url = String(await new Promise(resolve => child.stdout.once("data", resolve))).trim();
+  assert.ok((await fetch(url)).ok);
+  const ended = new Promise(resolve => child.once("exit", resolve)); child.kill(name); await ended;
+  let running = true;
+  for (let i = 0; i < 50 && running; i++) { await new Promise(resolve => setTimeout(resolve, 100)); running = await fetch(url).then(() => true, () => false); }
+  assert.equal(running, false);
 });
 test("the README marker goes below the title and its first paragraph", () => {
   const mark = "<!-- torinao:home -->\n<!-- /torinao -->";

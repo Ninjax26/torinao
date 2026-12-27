@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { Book } from "../dist/answers.js";
 import { Cleaner, isCode, REMOVED } from "../dist/clean.js";
 import { chromium } from "playwright";
@@ -12,18 +12,29 @@ import { parseConfig, variants } from "../dist/config.js";
 import { recordShot } from "../dist/record-command.js";
 import { run } from "../dist/run.js";
 import { openStage } from "../dist/stage.js";
+import { Window } from "../dist/window.js";
 import { loginApp } from "./login-app.mjs";
 
 // What a person does in the window before pressing Enter.
 const inWindow = use => async port => { const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); try { await use(browser.contexts()[0].pages()[0]); } finally { await browser.close(); } };
 
-let root, app; const path = () => join(root, "shots.yml");
-before(async () => { root = await mkdtemp(join(tmpdir(), "torinao-")); app = await loginApp(); await writeFile(path(), `# my pictures\nurl: ${app.url}\nviewport: 900x600\nshots:\n  - name: home # keep this\n    page: /app\n`); });
-after(async () => { app.close(); await rm(root, { recursive: true, force: true }); });
+// A folder and an app of their own for each test, so one that fails does not take the others with it.
+const made = [];
+async function project() {
+  const root = await mkdtemp(join(tmpdir(), "torinao-")), app = await loginApp(), path = join(root, "shots.yml");
+  made.push({ root, app });
+  await writeFile(path, `# my pictures\nurl: ${app.url}\nviewport: 900x600\nshots:\n  - name: home # keep this\n    page: /app\n`);
+  return { root, app, path };
+}
+after(async () => { for (const { root, app } of made) { app.close(); await rm(root, { recursive: true, force: true }); } });
+// Folders the recording window keeps its login in. None may be left behind.
+const profiles = async () => (await readdir(tmpdir())).filter(name => name.startsWith("torinao-window-")).sort();
 
-test("someone signs in and uses the app, and only the part after Start is kept", async () => {
-  const said = [];
-  await recordShot(root, path(), "workspace", { say: text => said.push(text), person: { signIn: inWindow(async page => {
+// Recording takes a while, so the tests that need one share it. When it fails, each of them says so.
+let recording; const recorded = () => recording ??= record().catch(error => { throw new Error(`The recording this test needs could not be made: ${error.message}`, { cause: error }); });
+async function record() {
+  const { root, app, path } = await project(), said = [];
+  await recordShot(root, path, "workspace", { say: text => said.push(text), person: { signIn: inWindow(async page => {
     await page.getByLabel("Email").fill("ada@lovelace.org"); await page.getByLabel("Password").pressSequentially("hunter2-secret"); await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByText("engines.pdf").waitFor();
   }), use: async session => {
@@ -37,7 +48,13 @@ test("someone signs in and uses the app, and only the part after Start is kept",
     const [x, y] = await page.evaluate(() => { const box = document.documentElement.lastElementChild.getBoundingClientRect(); return [box.right - 40, box.top + box.height / 2]; });
     await page.mouse.click(x, y); await session.finished;
   } } });
-  const yml = await readFile(path(), "utf8"), shot = parseConfig(yml).shots[1];
+  return { root, app, path, said };
+}
+
+test("someone signs in and uses the app, and only the part after Start is kept", async () => {
+  const before = await profiles(), { root, path, said } = await recorded();
+  assert.deepEqual(await profiles(), before, "the window's folder, with the login in it, is gone");
+  const yml = await readFile(path, "utf8"), shot = parseConfig(yml).shots[1];
   assert.ok(!yml.includes("lovelace")); assert.match(yml, /^# my pictures\n[\s\S]*- name: home # keep this/);
   assert.deepEqual(shot.steps, [
     { kind: "click", target: "person1@example.com" }, { kind: "choose", target: "Mode", option: "Careful" }, { kind: "type", target: "Ask a question", text: "What is an engine?" }, { kind: "click", target: "Ask" }, { kind: "click", target: "css=body > main > button:nth-of-type(4)" },
@@ -49,8 +66,9 @@ test("someone signs in and uses the app, and only the part after Start is kept",
   assert.ok(said.some(text => /Look through that file/.test(text)));
 });
 test("it is filmed again without the server or the login, and stays the same", async () => {
+  const { root, app, path } = await recorded();
   app.stopApi(); const before = app.calls.length;
-  const config = parseConfig(await readFile(path(), "utf8")); config.shots = [config.shots[1]];
+  const config = parseConfig(await readFile(path, "utf8")); config.shots = [config.shots[1]];
   const [first] = await run(config, root); assert.deepEqual(first.unanswered, []); assert.ok(first.steady);
   const [again] = await run(config, root); assert.deepEqual([again.changed, again.share], [false, 0]);
   assert.equal(app.calls.length, before);
@@ -64,12 +82,29 @@ test("it is filmed again without the server or the login, and stays the same", a
   } finally { await browser.close(); }
 });
 test("a window closed too early, or a name already used, leaves everything as it was", async () => {
-  const source = await readFile(path(), "utf8"), say = () => {};
-  await assert.rejects(recordShot(root, path(), "early", { say, person: { signIn: inWindow(page => page.goto("about:blank")), use: async () => {} } }), /window was closed first/);
-  await assert.rejects(recordShot(root, path(), "idle", { say, person: { signIn: async () => {}, use: async session => { await session.page.close(); } } }), /nothing was clicked/);
-  await assert.rejects(recordShot(root, path(), "home", { say }), /already has a shot/);
-  await assert.rejects(recordShot(root, path(), "../x", { say }), /letters, numbers/);
-  assert.equal(await readFile(path(), "utf8"), source); assert.ok(!existsSync(join(root, ".torinao/early.json")));
+  const { root, path } = await project(), before = await profiles(), source = await readFile(path, "utf8"), say = () => {};
+  await assert.rejects(recordShot(root, path, "early", { say, person: { signIn: inWindow(page => page.goto("about:blank")), use: async () => {} } }), /window was closed first/);
+  await assert.rejects(recordShot(root, path, "idle", { say, person: { signIn: async () => {}, use: async session => { await session.page.close(); } } }), /nothing was clicked/);
+  await assert.rejects(recordShot(root, path, "home", { say }), /already has a shot/);
+  await assert.rejects(recordShot(root, path, "../x", { say }), /letters, numbers/);
+  assert.equal(await readFile(path, "utf8"), source); assert.ok(!existsSync(join(root, ".torinao/early.json")));
+  assert.deepEqual(await profiles(), before);
+});
+test("a browser that does not start says why at once, and leaves nothing behind", { skip: process.platform === "win32" }, async () => {
+  const { root } = await project(), before = await profiles(), program = join(root, "browser");
+  const open = async script => {
+    await writeFile(program, `#!/bin/sh\necho $$ > "${root}/pid"\n${script}\n`, { mode: 0o755 });
+    const started = Date.now(), error = await Window.open("http://localhost:1/private?token=hunter2", { width: 800, height: 600 }, true, program).then(() => assert.fail("it opened"), error => error);
+    assert.ok(Date.now() - started < 10_000, "it did not wait for a browser that had ended");
+    assert.ok(!/hunter2|private|torinao-window-/.test(error.message), error.message);
+    const pid = Number(await readFile(join(root, "pid"), "utf8")); assert.throws(() => process.kill(pid, 0), "the browser is gone");
+    return error.message;
+  };
+  // Chromium prints its own address and folder when it has no sandbox, and then ends itself with a signal.
+  assert.match(await open('echo "FATAL: No usable sandbox! $*" >&2; kill -TRAP $$'), /sandbox unavailable\. Install Google Chrome/);
+  assert.match(await open("kill -TRAP $$"), /SIGTRAP/); assert.match(await open('echo "$*" >&2; exit 7'), /exit 7/);
+  await assert.rejects(Window.open("http://localhost:1", { width: 800, height: 600 }, true, join(root, "none")), /ENOENT/);
+  assert.deepEqual(await profiles(), before);
 });
 test("secrets are removed, and ordinary words are not", () => {
   const cleaner = new Cleaner(), jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from('{"email":"me@corp.io","role":"admin"}').toString("base64url")}.abc-DEF_123`;
@@ -110,6 +145,25 @@ test("codes are found by how they look, and get the same stand-in everywhere", (
   assert.deepEqual([out.link, out.hook], [`https://app.test/items/${out.id}?token=${REMOVED}&page=2`, `https://hooks.slack.com/services/T0/B0/${out.id}`]); assert.equal(out.file, `https://s3.test/a.pdf?X-Amz-Signature=${REMOVED}`); assert.match(out.key, /^torinao-/);
   assert.equal(new Cleaner().url(`https://app.test/items/${id}`), `https://app.test/items/${out.id}`); assert.equal(cleaner.json(JSON.stringify(out)), JSON.stringify(out));
   for (const plain of ["gpt-4o-mini-2024-07-18", "claude-3-5-sonnet-20241022", "introductionToComputerScience101", "home-page-variant-2024", "2024-12-27T10:00:00.000Z", "8c5b1a3e-1111-4222-8333-444455556666", "1234567890123456", "internationalisation", "/assets/index-a1B2c3D4e5F6g7H8.js", "M10 5c0-4-3-7-7-7h-8v16h8c4 0 7-3 7-7", "firebase:authUser:AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q:[DEFAULT]", `data:image/png;base64,${"iVBORw0KGgoAAAANSUhEUg1".repeat(12)}`, "iVBORw0KGgoAAAANSUhEUg1/+".repeat(12), "user_profile_settings_page_v2", "isIPv4MappedAddress", "startSegmentHTML2", "getPayloadLength64", "isInHookUserCodeInDev", "sort=updated_at&page=12"]) assert.equal(cleaner.value(plain), plain);
+});
+test("words used to filter or sort are kept, and an answer can still be read", () => {
+  const cleaner = new Cleaner(), save = (url, body) => ({ method: "GET", url: cleaner.request(url), status: 200, type: "", body: cleaner.json(body) });
+  const saved = [save("https://app.test/tasks?state=in_progress", '[{"state":"in_progress"}]'), save("https://app.test/tasks?state=open", '[{"state":"open"}]'), save("https://app.test/tasks?key=description", '[{"description":"Chair"}]'), save("https://app.test/login", '{"session_id":1735300000,"at":1735300000,"big":17353000001}')];
+  const { answers } = JSON.parse(cleaner.sweep(JSON.stringify({ answers: saved }))), book = new Book(answers), next = new Cleaner();
+  for (const [query, body] of [["state=open", '[{"state":"open"}]'], ["state=in_progress", '[{"state":"in_progress"}]'], ["key=description", '[{"description":"Chair"}]']]) assert.equal(book.find("GET", next.request(`https://app.test/tasks?${query}`)).body, body);
+  assert.deepEqual(JSON.parse(answers[3].body), { session_id: REMOVED, at: 1111111111, big: 17353000001 });
+  assert.equal(cleaner.url("https://app.test/back?code=4x9Tq&state=k2J9x"), `https://app.test/back?code=${REMOVED}&state=${REMOVED}`);
+  for (const plain of ["20241227T100000Z", "M3-3V5a2-2H5V3h14v14z"]) assert.equal(cleaner.value(plain), plain);
+});
+test("an address the app builds from a replaced id or email still finds its answer", () => {
+  const cleaner = new Cleaner(), id = "x7Kp2mQ9vT4sLw8RbN3z", list = JSON.parse(cleaner.json(JSON.stringify([{ id, email: "ada+x@corp.io" }])))[0];
+  const book = new Book([`items/${id}.json`, `faces/${id}.png`, "people/ada%2Bx%40corp.io"].map(path => ({ method: "GET", url: cleaner.request(`https://app.test/${path}`), status: 200, type: "", body: path }))), next = new Cleaner();
+  assert.ok(!JSON.stringify(list).includes(id));
+  for (const [path, body] of [[`items/${list.id}.json`, `items/${id}.json`], [`faces/${list.id}.png`, `faces/${id}.png`], [`people/${encodeURIComponent(list.email)}`, "people/ada%2Bx%40corp.io"]]) assert.equal(book.find("GET", next.request(`https://app.test/${path}`))?.body, body);
+});
+test("a login packed in base64 is cleaned inside other text too", () => {
+  const packed = Buffer.from('{"access_token":"open-sesame"}').toString("base64url");
+  for (const out of [new Cleaner().text(`session ${packed} saved`), new Cleaner().request(`https://app.test/back?data=${packed}`)]) assert.deepEqual(JSON.parse(Buffer.from(/eyJ[\w-]+/.exec(out)[0], "base64url")), { access_token: REMOVED });
 });
 test("nearly every random key is recognised", () => {
   for (const make of [() => randomBytes(16).toString("hex"), () => randomBytes(32).toString("base64url"), () => randomBytes(15).toString("base64url").replace(/[-_]/g, "x"), () => randomBytes(16).toString("base64url")]) {

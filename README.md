@@ -32,7 +32,9 @@ you will never retake.
 | Size of a 12-second film | **0.85 MB** as WebP | 4.1 MB as GIF |
 | Time on GitHub for one film with four steps | 66 to 88 seconds | |
 
-Pictures: 6 pictures of one animated site, taken 20 times each on Linux. Films: 2 films, made 5 times each. Your app will differ.
+Pictures: three pages of one portfolio site in light and dark, taken 20 times each on macOS. Torinao asks a page for reduced
+motion, so the snow that falls on that site was switched off and is not part of this result. Films: 2 films, made 5 times
+each. Your app will differ.
 
 ## Start
 
@@ -180,6 +182,8 @@ jobs:
 - **Server-side logins.** Pages your server builds only after checking a login cookie, as many Next.js apps do, cannot be
   filmed from saved answers.
 - **Live connections** (WebSockets) are not saved.
+- **Recording on Ubuntu 23.10 or newer** needs Google Chrome installed. Ubuntu does not let the browser Torinao downloads
+  protect itself, so it does not start for `record`. Taking pictures and films works without Chrome.
 - **Google sign-in** while recording may be refused by Google. Use another way to sign in, or a demo account.
 - **Speed.** A short film takes about half a minute, because each moment is photographed until it holds still.
 - **Repository size.** Every retaken film adds up to a megabyte to your Git history.
@@ -202,17 +206,21 @@ connects only after you press Enter. The window's profile, with the login in it,
 |---|---|
 | Passwords, tokens, API keys, login cookies | Names, messages and other text on the pages you used |
 | Email addresses, replaced with `person1@example.com` | Pictures and PDFs your app loaded, as they are |
-| Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Phone numbers, postal addresses and short codes |
+| Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Phone numbers, postal addresses, bank account numbers, short codes, and ids such as `8c5b1a3e-1111-4222-8333-444455556666` |
 
 **Before you commit:** anyone who can read your repository can read that file and see the film. No automatic
-cleaning finds everything: when only the look of a key gives it away, about 1 in 50 to 1 in 100 is missed. So read the file first. The safest way is to record with a demo account that holds
-nothing private. `redact` covers parts of the film, but the text is still in the file.
+cleaning finds everything. When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, about
+1 in 3 of those with `+` or `/` in them, and every one made only of small letters. So read the file first. The safest way is
+to record with a demo account that holds nothing private. `redact` covers parts of the film, but the text is still in the file.
+
+**If the film shows `removed-by-torinao` or `torinao-qkzmwbtrea`** where your app had a label or an order number, it looked like
+a secret. Put the right words back in `.torinao/<name>.json`, and film it again with `npx torinao`.
 
 ## Why the pictures stay the same
 
 A retaken picture is only useful if it changes when your design does. So Torinao stops the clock at a
 fixed date, moves timers and canvas animations forward by hand, makes `Math.random` repeat itself, ends CSS
-animations, and waits for data, fonts and images before it takes the picture.
+animations, asks the page for reduced motion, and waits for data, fonts and images before it takes the picture.
 
 Pictures from different systems never match exactly, because each draws text its own way. Take them on one
 system. Torinao tells you when that changes.
