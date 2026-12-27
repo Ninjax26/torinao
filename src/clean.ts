@@ -21,7 +21,8 @@ const JWT = /\beyJ[\w-]{6,}\.([\w-]+)\.[\w-]*/;
 const FILE = /data:[\w/+.-]+;base64,[\w+/=]+|[A-Za-z\d+/]{200,}={0,2}/, CODE = /(?<![\w-])[\w-]{16,}(?![\w-])(?!\.\w{2,5}\b)/;
 const PIECE = new RegExp(`${JWT.source}|${FILE.source}|${CODE.source}`, "g");
 const KEYS = /\b(sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bAKIA[0-9A-Z]{16}\b|(?<!firebase:\w{1,30}:)\bAIza[\w-]{30,}|\bxox[abprs]-[\w-]{10,}|\bya29\.[\w-]{20,}|\bglpat-[\w-]{16,}/g;
-const IN_TEXT = /([?&#;]([\w.-]+)=)([^&\s"'<>#\\]+)/g;
+const IN_TEXT = /((?:^|[?&#;])([\w.%-]+)=)([^&\s"'<>#\\]+)/gm;
+const AUTH_HEADER = /(\bAuthorization:[ \t]*(?:Bearer|Basic)[ \t]+)([^\s"',;<>\\]+)/gi;
 const EMAIL = /\b[\w.+-]+(@|%40)[\w-]+(?:\.[\w-]+)+\b/g;
 export const REMOVED = "removed-by-torinao";
 
@@ -32,7 +33,7 @@ export class Cleaner {
 
   // Remembers a secret, so that sweep() finds it wherever else it turns up.
   secret(value: string) { if (value.length >= 10 && !value.includes(REMOVED)) this.secrets.add(value); }
-  private remove(value: string): string { if (value.includes(REMOVED)) return value; this.secret(value); this.removed++; return REMOVED; }
+  private remove(value: string): string { if (value === REMOVED) return value; this.secret(value); this.removed++; return REMOVED; }
   // The last look at a finished file: the same secret may also be somewhere it was not named as one.
   sweep(source: string): string {
     for (const secret of [...this.secrets].sort((a, b) => b.length - a.length)) for (const form of new Set([secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)])) {
@@ -64,7 +65,12 @@ export class Cleaner {
   }
   text(source: string): string {
     return source
-      .replace(IN_TEXT, (all, start: string, name: string, value: string) => SECRET.test(name) || /^x-(amz|goog)-/i.test(name) ? start + this.remove(value) : all)
+      .replace(AUTH_HEADER, (_, prefix: string, value: string) => prefix + this.remove(value))
+      .replace(IN_TEXT, (all, start: string, name: string, value: string) => {
+        // Form fields can be percent-encoded, including the first field in a POST body.
+        const field = name.replace(/%([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+        return SECRET.test(field) || /^x-(amz|goog)-/i.test(field) ? start + this.remove(value) : all;
+      })
       .replace(KEYS, key => this.remove(key)).replace(EMAIL, (address, at: string) => this.email(address, at))
       .replace(PIECE, (piece, payload: string | undefined, at: number, whole: string) => payload !== undefined ? this.jwt(piece, payload) : /[+/;,]/.test(piece) ? piece : this.code(piece, whole.slice(Math.max(0, at - 40), at)));
   }
@@ -82,6 +88,7 @@ export class Cleaner {
   json(source: string): string { return this.wrapped(source, false) ?? this.text(source); }
   // inSecret: this is part of something named like a secret, so anything that looks like a key is taken out as well.
   value(value: unknown, key = "", inSecret = false): unknown {
+    if (typeof value === "number" && SECRET.test(key)) return this.remove(String(value));
     if (typeof value === "string") {
       if (!value) return value;
       const named = SECRET.test(key), inside = this.wrapped(value, named || inSecret);
