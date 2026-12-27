@@ -20,7 +20,9 @@ async function find(stage: Stage, target: string, field = false): Promise<Locato
   const { page } = stage;
   const tries = SELECTOR.test(target) ? [page.locator(target)] : field
     ? [true, false].flatMap(exact => [page.getByLabel(target, { exact }), page.getByPlaceholder(target, { exact }), page.getByRole("textbox", { name: target, exact }), page.getByRole("combobox", { name: target, exact })]).map(item => item.and(page.locator(FIELDS)))
-    : [...(["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const).flatMap(role => [page.getByRole(role, { name: target, exact: true }), page.getByRole(role, { name: target })]), page.getByLabel(target), page.getByText(target)];
+    : [...(["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const).flatMap(role => [page.getByRole(role, { name: target, exact: true }), page.getByRole(role, { name: target })]), page.getByLabel(target), page.getByText(target),
+      // Two pieces side by side look like "Compare 1/3", but the page may hold them as "Compare1/3".
+      page.getByText(new RegExp(target.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*"), "i"))];
   for (const locator of tries) {
     const all = await locator.all();
     for (const item of all) if (await item.isVisible()) return item;

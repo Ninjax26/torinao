@@ -44,6 +44,7 @@ async function record() {
     await page.getByPlaceholder("Ask a question").click(); await page.keyboard.type("What is an engine?"); await page.getByRole("button", { name: "Ask", exact: true }).click();
     await page.getByText("Status: done").waitFor();
     await page.getByRole("button", { name: "Delete" }).nth(1).click();
+    await page.locator("summary").click(); await page.getByText("Compared").waitFor();
     await page.waitForTimeout(300);
     const [x, y] = await page.evaluate(() => { const box = document.documentElement.lastElementChild.getBoundingClientRect(); return [box.right - 40, box.top + box.height / 2]; });
     await page.mouse.click(x, y); await session.finished;
@@ -57,7 +58,7 @@ test("someone signs in and uses the app, and only the part after Start is kept",
   const yml = await readFile(path, "utf8"), shot = parseConfig(yml).shots[1];
   assert.ok(!yml.includes("lovelace")); assert.match(yml, /^# my pictures\n[\s\S]*- name: home # keep this/);
   assert.deepEqual(shot.steps, [
-    { kind: "click", target: "person1@example.com" }, { kind: "choose", target: "Mode", option: "Careful" }, { kind: "type", target: "Ask a question", text: "What is an engine?" }, { kind: "click", target: "Ask" }, { kind: "click", target: "css=body > main > button:nth-of-type(4)" },
+    { kind: "click", target: "person1@example.com" }, { kind: "choose", target: "Mode", option: "Careful" }, { kind: "type", target: "Ask a question", text: "What is an engine?" }, { kind: "click", target: "Ask" }, { kind: "click", target: "css=body > main > button:nth-of-type(4)" }, { kind: "click", target: "Compare (all) 1/3 run" },
   ]);
   const file = await readFile(join(root, ".torinao/workspace.json"), "utf8");
   for (const secret of ["hunter2", "REALSIGNATURE", "refresh-me-forever", "lovelace.org", "/login"]) assert.ok(!file.includes(secret), secret);
