@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+### Fixed
+
+- A recorded click on a label made of two pieces, such as "Compare modes" next to "1/3 run", is found again when the film is made.
+
 ## 0.5.1
 
 ### Fixed
