@@ -7,6 +7,7 @@ import { makeDemo, serveDemo } from "./demo.js";
 import { init } from "./init.js";
 import { makeMp4 } from "./mp4.js";
 import { updateReadme } from "./readme.js";
+import { recordingChrome } from "./window.js";
 import { recordShot } from "./record-command.js";
 import { run, type Result } from "./run.js";
 
@@ -59,6 +60,7 @@ async function main() {
   }
   if (command === "record") {
     if (!positionals[1]) throw new ConfigError("Give the film a name, such as: torinao record workspace");
+    if (process.platform === "win32") recordingChrome();
     await ensureBrowser(text => console.log(`  ${text}`));
     await recordShot(dirname(path), path, positionals[1], { from: values.from, say: text => console.log(`  ${text}`) });
     console.log("\nFilming it now:");
