@@ -37,7 +37,7 @@ export async function findBuild(root: string): Promise<string | null> {
 export async function makeDemo(root: string, config: Config, name: string, { build, out, say }: { build?: string; out: string; say: (text: string) => void }): Promise<{ folder: string; base: string }> {
   const shot = config.shots.find(shot => shot.name === name);
   if (!shot) throw new ConfigError(`shots.yml has no shot called "${name}". Record it first: torinao record ${name}`);
-  if (!shot.answers) throw new ConfigError(`"${name}" has no saved answers, so there is nothing to answer with. Record it first with: torinao record`);
+  if (!shot.answers) throw new ConfigError(`"${name}" has no saved answers or browser state. A film alone cannot make a demo. For an app that loads data, run torinao record with a new name and trigger the request while recording. For a fully static app, serve its built files directly.`);
   const place = build ?? await findBuild(root);
   if (!place || !existsSync(join(resolve(root, place), "index.html"))) throw new ConfigError(`${place ? `There is no index.html in ${place}` : "Could not find your built app"}. Build it first (often: npm run build). If it ends up in an unusual folder, name it: torinao demo ${name} --build <folder>\nApps whose own server makes the pages, such as many Next.js apps, do not work yet.`);
   const from = resolve(root, place), folder = resolve(root, out);
@@ -80,7 +80,7 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
   // Static hosts show this for addresses that are not files, and the app then finds its own way.
   if (!existsSync(join(folder, "404.html"))) await cp(join(folder, "index.html"), join(folder, "404.html"));
 
-  say(`Made ${relative(root, folder) || folder}: your app from ${place} with ${answers.length} recorded answers. It needs no server.`);
+  say(`Made ${relative(root, folder) || folder}: your app from ${place} with ${answers.length} recorded ${answers.length === 1 ? "answer" : "answers"}. It needs no server.`);
   say(`\n  Everything in it will be public. This is what the recording adds to your app:`);
   const rows = new Map<string, { times: number; bytes: number }>(), many = new Set(answers.map(({ url }) => new URL(url).host)).size > 1;
   for (const { method, url, body, file } of answers) { const { host, pathname } = new URL(url), key = `${method} ${many ? host : ""}${pathname}`, row = rows.get(key) ?? { times: 0, bytes: 0 }; row.times++; row.bytes += file ? 0 : Buffer.byteLength(body); rows.set(key, row); }
@@ -92,7 +92,7 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
   for (const { file, bytes, from } of files.slice(0, 12)) say(`    FILE anyone can download: ${file}  ${size(bytes)}  (from ${from})`);
   if (files.length > 12) say(`    and ${files.length - 12} more files in ${FILES}`);
   say("  Names, messages and documents are what you saw while recording. If any of it is private, record again with sample data.");
-  if (base !== "/") say(`\n  Your build expects to live at ${base}, so put it there.`);
+  if (base !== "/" && base !== "./") say(`\n  Your build expects to live at ${base}, so put it there.`);
   return { folder, base };
 }
 

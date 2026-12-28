@@ -90,3 +90,14 @@ test("every package manager gets a valid workflow", () => {
     assert.ok(!jobs.publish.steps.some(step => step.run));
   }
 });
+
+test("installing torinao in a plain HTML folder keeps the static server fallback", async () => {
+  const folder = await mkdtemp(join(root, "html-"));
+  await writeFile(join(folder, "index.html"), "<h1>Plain</h1>");
+  const original = await look(folder);
+  await writeFile(join(folder, "package.json"), JSON.stringify({ devDependencies: { torinao: "*" } }));
+  assert.ok(original.start);
+  assert.equal((await look(folder)).start, original.start);
+  await writeFile(join(folder, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+  assert.equal((await look(folder)).start, "npm run dev");
+});

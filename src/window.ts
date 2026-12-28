@@ -3,15 +3,26 @@ import { existsSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { chromium, type Browser } from "playwright";
 
 const { env } = process;
 const INSTALLED = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", `${env.HOME}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`,
   "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome",
-  ...[env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean).map(base => `${base}\\Google\\Chrome\\Application\\chrome.exe`),
 ];
+
+// Check before downloading Chromium or starting the user's development server.
+// Windows may deny the sandbox access to Playwright's cached browser.
+export function recordingChrome(platform = process.platform, paths = env, exists = existsSync): string | undefined {
+  if (platform !== "win32") return INSTALLED.find(path => exists(path));
+  for (const root of [paths.ProgramW6432, paths.PROGRAMFILES, paths["PROGRAMFILES(X86)"], paths.LOCALAPPDATA]) {
+    if (!root) continue;
+    const path = win32.join(root, "Google", "Chrome", "Application", "chrome.exe");
+    if (exists(path)) return path;
+  }
+  throw new Error("Recording on Windows needs Google Chrome. Install it from https://google.com/chrome and run torinao record again.");
+}
 
 // The person goes back to the terminal, which may cover the window. The page then has to go on answering,
 // or nothing can connect to it. Windows is the strictest about this. There, Chrome also starts itself again
@@ -37,7 +48,7 @@ export class Window {
     // Ubuntu can restrict user namespaces, and the Windows sandbox can deny access
     // to Playwright's cached Chromium. Prefer installed Chrome on both, even headless.
     const preferChrome = !headless || process.platform === "linux" || process.platform === "win32";
-    const installed = !program && preferChrome ? INSTALLED.find(path => existsSync(path)) : undefined;
+    const installed = !program && preferChrome ? recordingChrome() : undefined;
     const profile = await mkdtemp(join(tmpdir(), `torinao-window-${process.pid}-`)), port = await freePort();
     const child = spawn(program ?? installed ?? chromium.executablePath(), [
       `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", ...AWAKE, `--window-size=${width},${height + 90}`,

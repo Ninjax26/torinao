@@ -7,6 +7,7 @@ import { makeDemo, serveDemo } from "./demo.js";
 import { init } from "./init.js";
 import { makeMp4 } from "./mp4.js";
 import { updateReadme } from "./readme.js";
+import { recordingChrome } from "./window.js";
 import { recordShot } from "./record-command.js";
 import { run, type Result } from "./run.js";
 
@@ -59,6 +60,7 @@ async function main() {
   }
   if (command === "record") {
     if (!positionals[1]) throw new ConfigError("Give the film a name, such as: torinao record workspace");
+    if (process.platform === "win32") recordingChrome();
     await ensureBrowser(text => console.log(`  ${text}`));
     await recordShot(dirname(path), path, positionals[1], { from: values.from, say: text => console.log(`  ${text}`) });
     console.log("\nFilming it now:");
@@ -94,7 +96,7 @@ async function main() {
   for (const name of readme?.unknown ?? []) console.log(`${config.readme} asks for "${name}", but shots.yml has no shot with that name.`);
   if (readme?.changed) console.log(`${config.readme} ${write ? "updated" : "is out of date"}.`);
   if (readme && !readme.used.length && write) console.log(`\nTo show a picture in ${config.readme}, add this where you want it, then run torinao again:\n\n  <!-- torinao:${config.shots[0].name} -->\n  <!-- /torinao -->`);
-  if (command === "init") console.log("\nDone. Look at README.md, then commit everything. Edit shots.yml to add pages or a film.");
+  if (command === "init") console.log("\nDone. Review README.md and the generated files before committing. Edit shots.yml to add pages or a film.");
   if (check && (changed || readme?.changed)) process.exitCode = 1;
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+
+### Fixed
+
+- On Windows, `record` checks for Google Chrome before setup and links to the installer if it is missing. Machine-wide and per-user installs work. Other commands still work without Chrome.
+- Installing Torinao in a plain HTML project no longer prevents `init` from finding its static site. The default static server listens on loopback.
+- Demo instructions now explain static builds and recordings with no saved data. Relative builds no longer get a misleading hosting path.
+
 ## 0.6.0
 
 ### Added
