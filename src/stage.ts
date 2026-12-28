@@ -1,6 +1,8 @@
 import type { Browser, Page, Request } from "playwright";
 import { resolve } from "node:path";
 import { loadAnswers, replay } from "./answers.js";
+import type { SignedIn } from "./login.js";
+import { fakeSockets, matcher } from "./sockets.js";
 import type { Config, Shot, Variant } from "./config.js";
 
 // Everything here exists for one reason: the same page must give the same picture every time.
@@ -44,16 +46,22 @@ function css(shot: Shot): string {
   return rules.join("\n");
 }
 
-export async function openStage(browser: Browser, config: Config, shot: Shot, { theme, size, device }: Variant, root = process.cwd()): Promise<Stage> {
+export async function openStage(browser: Browser, config: Config, shot: Shot, { theme, size, device }: Variant, root = process.cwd(), signedIn?: SignedIn): Promise<Stage> {
   const saved = shot.answers ? await loadAnswers(resolve(root, shot.answers)) : null, app = new URL(config.url);
+  // What was recorded wins. Signing in adds the cookies that only the server can read.
+  const { cookies = [], origins = [] } = signedIn?.state ?? {}, kept = saved?.cookies.filter(({ name }) => !cookies.some(cookie => cookie.name === name)) ?? [];
   const context = await browser.newContext({
     viewport: size, deviceScaleFactor: config.scale, colorScheme: theme, hasTouch: device === "phone",
     reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
     // The app finds what it had kept in the browser, so it believes someone is signed in.
-    ...(saved ? { storageState: { cookies: saved.cookies.map(({ name, value }) => ({ name, value, domain: app.hostname, path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const })), origins: [{ origin: app.origin, localStorage: saved.local, ...(saved.databases ? { indexedDB: saved.databases } : {}) }] } } : {}),
+    ...(saved || signedIn ? { storageState: { cookies: [...cookies, ...kept.map(({ name, value }) => ({ name, value, domain: app.hostname, path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const }))], origins: saved ? [{ origin: app.origin, localStorage: saved.local, ...(saved.databases ? { indexedDB: saved.databases } : {}) }, ...origins.filter(({ origin }) => origin !== app.origin)] : origins } } : {}),
   });
   try {
     const missed = saved ? await replay(context, saved, app.origin) : new Set<string>();
+    if (saved) {
+      await context.exposeBinding("__torinaoMissing", (_, what: string) => { missed.add(String(what).replace(/[^\w ./:%~-]/g, "").slice(0, 200)); });
+      await context.addInitScript(`{ const asked = (${fakeSockets})(JSON.parse(${JSON.stringify(JSON.stringify(saved.sockets ?? []))}), (${matcher})(() => ""), { after: -1, pace: false, own: true, missing: path => __torinaoMissing("live connection " + path) }); Object.defineProperty(window, "__torinaoAsked", { value: asked }); }`);
+    }
     const page = await context.newPage();
 
     // Playwright's networkidle fires once per page load. Moving the clock can start more
@@ -99,7 +107,7 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
         cover();
         Object.defineProperty(window, "__torinaoCover", { value: cover });
       }
-    }, { storage, session: saved?.session ?? [], origin: new URL(config.url).origin, rules: css(shot) });
+    }, { storage, session: saved?.session ?? signedIn?.session ?? [], origin: new URL(config.url).origin, rules: css(shot) });
 
     const response = await page.goto(new URL(shot.page, config.url).href, { waitUntil: "load", timeout: 45_000 });
     if (response && response.status() >= 400) throw new Error(`${shot.page} answered with ${response.status()}.`);

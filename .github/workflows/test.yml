@@ -8,7 +8,7 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-24.04, macos-latest] }
+      matrix: { os: [ubuntu-24.04, macos-latest, windows-latest] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:

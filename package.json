@@ -1,7 +1,7 @@
 {
   "name": "torinao",
-  "version": "0.5.3",
-  "description": "Films your web app again every time the design changes, and updates your README.",
+  "version": "0.6.0",
+  "description": "Films your web app again every time the design changes, and updates your README. Turns a recording into a live demo without a server.",
   "type": "module",
   "bin": {
     "torinao": "dist/cli.js"
@@ -30,10 +30,14 @@
   "license": "MIT",
   "author": "Apoorv Pal",
   "homepage": "https://ninjax26.github.io/torinao/",
-  "repository": { "type": "git", "url": "git+https://github.com/Ninjax26/torinao.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ninjax26/torinao.git"
+  },
   "bugs": "https://github.com/Ninjax26/torinao/issues",
   "dependencies": {
     "gifenc": "^1.0.3",
+    "h264-mp4-encoder": "1.0.12",
     "pixelmatch": "^7.1.0",
     "playwright": "1.66.0",
     "pngjs": "^7.0.0",

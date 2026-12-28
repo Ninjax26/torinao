@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
-const before = process.env.DESIGN === "1";
+const before = process.env.DESIGN === "1" || process.argv[3] === "1";
 const rows = [["Hoshi Bakery", "18 Dec", "$840", "Paid"], ["Northwind Press", "12 Dec", "$2,310", "Paid"], ["Atelier Mori", "9 Dec", "$465", "Late"], ["Fern & Co", "2 Dec", "$1,120", "Paid"]];
 const shared = `*{box-sizing:border-box;margin:0}@font-face{font-family:Inter;src:url(/inter.woff2);font-weight:100 900}body{font:15px/1.4 Inter,sans-serif;min-height:100vh}button,input{font:inherit}button{cursor:pointer;border:0}
 dialog{border:0;padding:28px;width:380px;margin:auto}dialog h2{font-size:20px;margin-bottom:18px}label{display:block;font-weight:500;font-size:13px;margin-bottom:14px}input{display:block;width:100%;margin-top:6px;padding:10px 12px}.pair{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}nav b{font-size:17px}.name{font-weight:600}.toast:empty{display:none}`;
@@ -31,4 +31,4 @@ createServer(async (request, response) => {
   }
   response.setHeader("content-type", "text/html");
   response.end(page);
-}).listen(Number(process.env.PORT ?? 4555));
+}).listen(Number(process.argv[2] ?? process.env.PORT ?? 4555));

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- **Live demos.** `torinao demo <name>` turns a recording and your built app into a folder that any static host can show. People use your real app without a login, a server or paid AI calls. Questions that were not recorded are refused with a hint, never answered with something else.
+- **Pages behind a server login.** `login` in `shots.yml` signs in with a test account before filming, which many Next.js apps need. The password comes from an environment variable or a GitHub secret.
+- **Live connections.** `record` saves the messages of WebSockets, with secrets taken out, and films and demos play them back.
+- **MP4.** `torinao mp4 <name>` turns a finished film into a video for X and other places.
+- A live demo lists everything from the recording that becomes public, and it never replaces a folder it did not make.
+
+### Fixed
+
+- **Short secrets in streamed answers** (server-sent events, or one JSON per line) are now found by their name, as they already were in other answers. Names such as `pwd`, `auth` and `accessKey` count as well. Recordings made with 0.5.3 or earlier may still hold them, so look through those files or record again.
+- An answer that cannot be checked for secrets is not saved.
+- Secrets in the browser's own database are found by their name in more cases. If your app keeps its login there, as Firebase does, and you recorded with an earlier version, look through the file again.
+
+### Changed
+
+- When a step names something that is on the page but hidden, such as a button that moved into a menu, the message says so.
+
+### Known limits
+
+- Live demos do not work for apps whose own server makes the pages. Firestore has not been tried.
+
 ## 0.5.3
 
 ### Added

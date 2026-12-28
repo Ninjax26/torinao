@@ -4,9 +4,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f6b4a)](LICENSE)
 ![Works on macOS and Linux](https://img.shields.io/badge/macOS%20%7C%20Linux-2456e6)
 
-**Use your app once. Torinao films it again every time the design changes, and puts the new film in your README.**
+**Use your app once. Torinao films it again every time the design changes, and puts the new film in your README.
+The same recording can also become a live demo that anyone can click through, with no signup and no server.**
 
-[Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
+[Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
 
 ![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
 
@@ -94,6 +95,58 @@ server and no paid AI calls**, here or on GitHub, and shows the same data every 
 - App not running here? Record on your live site: `npx torinao record workspace --from https://your-app.com`
 - New features ask new questions. If your app wants an answer that was not saved, Torinao says so, and you record again.
 
+## Give your app a live demo
+
+```sh
+npm run build          # or however you build your app
+npx torinao demo workspace
+```
+
+This copies your built app into `demo-site`, together with the answers you recorded, and opens it on your computer to try.
+It is your real app and not a video: people click, type and scroll by themselves. The recording answers instead of your
+server, so there is **no signup, no server to run and no AI bill**.
+
+- **Only what you recorded works.** Someone who asks for anything else is told so, and is shown the nearest thing that was
+  recorded. They never get the answer to a different question. So record a few good examples, not just one.
+- **It follows the visitor.** A new item shows up after they add it, and not before. If they do things in another order than
+  you did, a later change can show up early.
+- **Nothing is kept.** A small "Demo" label at the bottom starts it over. What visitors have stored for your site is left alone.
+- **Everything in it is public**, including pictures and PDFs from the recording. Torinao lists them when it makes the demo.
+  Record with sample data.
+
+**Put it online:** upload `demo-site` to any host for static sites, such as Netlify, Cloudflare Pages or GitHub Pages. GitHub
+Pages puts a project in a folder, so build for that folder first, for example `npm run build -- --base /my-project/` with
+Vite. Use another address than your real app.
+
+It works for apps that build to plain files, as most React, Vue, Svelte and Angular apps do. See [the limits](#what-it-cannot-do-yet).
+
+## Pages behind a server login
+
+Many Next.js apps build a page only after their server has checked a login cookie. That cookie is never saved, so give Torinao a
+**test account** and tell it how to sign in:
+
+```yaml
+login:
+  page: /login
+  steps:
+    - type: { into: Email, text: tester@example.com }
+    - type: { into: Password, text: $TEST_PASSWORD }
+    - click: Sign in
+    - wait: Welcome back
+```
+
+`$TEST_PASSWORD` comes from outside, so the password is not in the file: `TEST_PASSWORD=... npx torinao` here, and on GitHub a
+[secret](https://docs.github.com/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions):
+
+```yaml
+      - uses: Ninjax26/torinao@v0
+        env: { TEST_PASSWORD: "${{ secrets.TEST_PASSWORD }}" }
+```
+
+It signs in once, before anything is filmed, and keeps the login only in memory. Shots with saved answers skip this unless they
+say `login: true`. **Only use a test account:** anyone who can push a branch to your repository can get at its password. Your app and its data have to be running, so use an account whose data does not change. Sign-in with Google
+or a code by email cannot be done this way. GitHub does not give secrets to pull requests from forks, so the job fails there.
+
 ## Write the steps yourself
 
 Add `steps` and the shot becomes a short film with a cursor, clicks and typing. Torinao keeps this one up to date
@@ -129,6 +182,8 @@ It is not a screen recording. Torinao photographs each moment and draws the curs
 stays sharp and the film only changes when your app does. `webp` files are usually much smaller than `gif`.
 
 Without saved `answers`, steps really happen in your app, so use demo data.
+
+**For X and other places that want a video:** `npx torinao mp4 demo` turns a finished film into `demo.mp4`.
 
 ## Let GitHub do it
 
@@ -179,9 +234,14 @@ jobs:
 
 ## What it cannot do yet
 
-- **Server-side logins.** Pages your server builds only after checking a login cookie, as many Next.js apps do, cannot be
-  filmed from saved answers.
-- **Live connections** (WebSockets) are not saved.
+- **Pages your server makes** need the app and a [test account](#pages-behind-a-server-login) to be filmed. Saved answers alone
+  are not enough.
+- **Live connections** (WebSockets) are saved, and Socket.IO was tried. Messages in a format of their own are saved only
+  when nothing in them looks private. Firebase sign-in was tried. Firestore was not.
+- **Live demos** need an app that builds to plain files. Apps whose own server makes the pages, as many Next.js apps do, do not
+  work. Links and forms that go straight to a server lead nowhere. Pictures,
+  scripts and frames of other sites that you did not record are still loaded from there, and requests from a web worker are not
+  answered.
 - **Recording on Ubuntu 23.10 or newer** needs Google Chrome installed. Ubuntu does not let the browser Torinao downloads
   protect itself, so it does not start for `record`. Taking pictures and films works without Chrome.
 - **Google sign-in** while recording may be refused by Google. Use another way to sign in, or a demo account.
@@ -190,8 +250,8 @@ jobs:
 - **Speed.** A short film takes about half a minute, because each moment is photographed until it holds still.
 - **Repository size.** Every retaken film adds up to a megabyte to your Git history.
 - **Pull requests from forks** are filmed but get no comment, because GitHub gives them no write access.
-- **MP4.** Films are WebP or GIF. X and some landing pages want MP4.
-- **Windows** is untested. Chromium is the only browser.
+- **Windows** recording prefers installed Google Chrome, including in headless mode. If Chrome is missing,
+  Torinao tries Playwright's Chromium. Install Chrome if the recording window opens but does not respond.
 
 ## Privacy
 
@@ -211,7 +271,7 @@ connects only after you press Enter. The window's profile, with the login in it,
 | Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Phone numbers, postal addresses, bank account numbers, short codes, and ids such as `8c5b1a3e-1111-4222-8333-444455556666` |
 
 **Before you commit:** anyone who can read your repository can read that file and see the film. No automatic
-cleaning finds everything. When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, about
+cleaning finds everything. A login sent without a name, such as `["join", "ada", "her-password"]`, looks like any other text. When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, about
 1 in 3 of those with `+` or `/` in them, and every one made only of small letters. So read the file first. The safest way is
 to record with a demo account that holds nothing private. `redact` covers parts of the film, but the text is still in the file.
 
@@ -243,6 +303,8 @@ system. Torinao tells you when that changes.
 | `selector` | shot | Take one part of the page instead of all of it |
 | `fullPage` | shot | Take the whole page, not only the first screen |
 | `steps` | shot | Makes a film instead of a picture |
+| `login` | all | How to [sign in](#pages-behind-a-server-login) before filming |
+| `login` | both | `true` or `false`: whether this one is taken signed in |
 | `answers` | both | File with saved answers, made by `torinao record` |
 | `format` | film | `gif` (default) or `webp` |
 | `zoom` | film | `true` moves the camera closer for each step. Makes bigger files |
@@ -264,6 +326,16 @@ tenth: the film is made again whenever your design changes.
 always gives the same film.
 
 **What if a button is renamed?** The run stops and says which step could not find it. Change that line in `shots.yml`.
+
+**What if a button moves into a menu?** The run stops, says that it is there but hidden, and keeps your old film. Add a step that
+opens the menu.
+
+**Can visitors of a live demo reach my server or my account?** The recording answers every request your
+code makes, and the browser is told not to let such requests out. Torinao takes logins out of the recording, but no automatic
+cleaning finds everything, so read [Privacy](#privacy) and record with a demo account.
+
+If Torinao saved you from retaking a screenshot, a star helps other people find it. Something missing or broken?
+[Tell me here](https://github.com/Ninjax26/torinao/issues).
 
 ## Work on it
 

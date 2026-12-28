@@ -73,6 +73,10 @@ test("a report that lies is refused before anything is written", async () => {
   await bad([entry("home-light.png")], { "home-light.png": Buffer.from("<script>") }, /not a picture/);
   await bad([entry("home-light.png")], {}, /missing/);
   await bad([entry("home-light.png", "<b>")], {}, /wrong result/);
+  hub.close(); assert.ok(!hub.log.some(line => !line.startsWith("GET")));
+});
+test("a report cannot point at another file through a link", { skip: process.platform === "win32" && "making a link needs extra rights there" }, async () => {
+  await saveReport(join(folder, "r"), { takenOn, moved: false, entries: both }, new Map());
   await writeFile(join(folder, "secret"), "token"); await unlink(join(folder, "r/pictures/home-light.png")).catch(() => {}); await symlink(join(folder, "secret"), join(folder, "r/pictures/home-light.png"));
   await saveReport(join(folder, "r"), { takenOn, moved: false, entries: both }, new Map());
   await assert.rejects(publish({ github, server: "", sha: hub.refs.get("main"), report: join(folder, "r"), configPath: "shots.yml", branch: "main" }), /not a picture/);

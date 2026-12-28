@@ -13,10 +13,10 @@ const mode=new URLSearchParams(location.search).get("data");
 if(mode==="ready") $("late").textContent="data arrived";
 else setTimeout(async()=>{$("late").textContent=await(await fetch(mode==="slow"?"/slow":"/data")).text()},400);
 </script>`;
-const color = process.env.BOX ?? "#c33";
+const color = process.argv[3] ?? "#c33";
 createServer((req, res) => {
   if (req.url === "/data") return setTimeout(() => res.end("data arrived"), Math.random() * 300);
   if (req.url === "/slow") return setTimeout(() => res.end("data arrived"), 900);
   if (req.url === "/missing") { res.statusCode = 404; return res.end("no"); }
   res.setHeader("content-type", "text/html"); res.end(page(color));
-}).listen(Number(process.env.PORT));
+}).listen(Number(process.argv[2]));

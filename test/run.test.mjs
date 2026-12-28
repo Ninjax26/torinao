@@ -16,7 +16,7 @@ before(async () => {
 });
 after(() => rm(root, { recursive: true, force: true }));
 const config = (box = "#c33", shots = "  - name: home\n    themes: [light, dark]") =>
-  parseConfig(`start: PORT=${port} BOX='${box}' node ${app}\nurl: http://localhost:${port}\nscale: 1\nviewport: 700x600\nshots:\n${shots}`);
+  parseConfig(`start: node ${app} ${port} "${box}"\nurl: http://localhost:${port}\nscale: 1\nviewport: 700x600\nshots:\n${shots}`);
 
 test("a restless page gives byte-identical pictures", async () => {
   const first = await run(config(), root);
@@ -48,7 +48,7 @@ test("broken pages and selectors fail with the shot's name", async () => {
   await assert.rejects(run(config("#c33", "  - name: sel\n    selector: .nope"), root), /Nothing on \/ matches/);
 });
 test("an app that crashes shows its output", async () => {
-  await assert.rejects(run(parseConfig(`start: "echo out of coffee; exit 3"\nurl: http://localhost:${port}\nshots:\n  - name: a`), root), /out of coffee/);
+  await assert.rejects(run(parseConfig(`start: "echo out of coffee&& exit 3"\nurl: http://localhost:${port}\nshots:\n  - name: a`), root), /out of coffee/);
 });
 test("redacted text really is gone from the picture", async () => {
   // With the text removed, a page with other secret text of the same size gives the same picture.

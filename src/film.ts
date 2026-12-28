@@ -10,7 +10,7 @@ const HOME = "https://torinao.invalid/";
 const encoder = () => readFile(join(dirname(createRequire(import.meta.url).resolve("gifenc")), "gifenc.esm.js"));
 
 // Opens an empty page that can only read the files given here. Nothing goes over the network.
-async function darkroom<T>(browser: Browser, files: Record<string, Buffer>, work: (page: Page) => Promise<T>): Promise<T> {
+export async function darkroom<T>(browser: Browser, files: Record<string, Buffer>, work: (page: Page) => Promise<T>): Promise<T> {
   const context = await browser.newContext({ deviceScaleFactor: 1 });
   try {
     await context.route("**", route => {

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { Locator } from "playwright";
+import type { Locator, Page } from "playwright";
 import type { Shot, Step, Variant } from "./config.js";
 import type { Stage } from "./stage.js";
 
@@ -16,8 +16,7 @@ const FIELDS = "input:not([type=button],[type=submit],[type=hidden]),textarea,se
 const describe = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
 
 // Finds what the step names: a CSS selector if it starts like one, otherwise words on the page.
-async function find(stage: Stage, target: string, field = false): Promise<Locator> {
-  const { page } = stage;
+export async function find(page: Page, target: string, field = false): Promise<Locator> {
   const tries = SELECTOR.test(target) ? [page.locator(target)] : field
     ? [true, false].flatMap(exact => [page.getByLabel(target, { exact }), page.getByPlaceholder(target, { exact }), page.getByRole("textbox", { name: target, exact }), page.getByRole("combobox", { name: target, exact })]).map(item => item.and(page.locator(FIELDS)))
     : [...(["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const).flatMap(role => [page.getByRole(role, { name: target, exact: true }), page.getByRole(role, { name: target })]), page.getByLabel(target), page.getByText(target),
@@ -27,6 +26,7 @@ async function find(stage: Stage, target: string, field = false): Promise<Locato
     const all = await locator.all();
     for (const item of all) if (await item.isVisible()) return item;
   }
+  if (!SELECTOR.test(target) && await page.getByText(target, { exact: true }).count()) throw new Error(`"${target}" is there, but hidden. If it is inside a menu, add a step before this one that opens the menu.`);
   throw new Error(`could not find "${target}" on the page.`);
 }
 
@@ -87,16 +87,16 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
     try {
       await nextMoment();
       if (step.kind === "click") {
-        const item = await find(stage, step.target);
+        const item = await find(page, step.target);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         await item.click({ timeout: 10_000 });
         await after(900);
       } else if (step.kind === "hover") {
-        await goTo(await find(stage, step.target));
+        await goTo(await find(page, step.target));
         await after(900);
       } else if (step.kind === "type") {
-        const item = await find(stage, step.target, true);
+        const item = await find(page, step.target, true);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         // The browser shows its own picker for these, so the value is set at once.
@@ -120,7 +120,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         }
         await after(500);
       } else if (step.kind === "choose") {
-        const item = await find(stage, step.target, true);
+        const item = await find(page, step.target, true);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         await item.selectOption({ label: step.option }, { timeout: 5000 }).catch(() => { throw new Error(`there is no option "${step.option}".`); });
@@ -134,7 +134,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         await page.keyboard.press(step.key);
         await after(900);
       } else if (step.kind === "scroll") {
-        await reach(await find(stage, step.target), true);
+        await reach(await find(page, step.target), true);
         await after(900);
       } else if (typeof step.for === "number") {
         await stage.settle(Math.min(step.for, 10_000));
@@ -142,7 +142,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
       } else {
         const end = Date.now() + 20_000;
         for (;;) {
-          if (await find(stage, step.for).then(() => true, () => false)) break;
+          if (await find(page, step.for).then(() => true, () => false)) break;
           if (Date.now() > end) throw new Error(`waited 20 seconds, but "${step.for}" did not appear.`);
           await page.clock.runFor(100);
           await new Promise(resolve => setTimeout(resolve, 100));
