@@ -250,7 +250,8 @@ jobs:
 - **Speed.** A short film takes about half a minute, because each moment is photographed until it holds still.
 - **Repository size.** Every retaken film adds up to a megabyte to your Git history.
 - **Pull requests from forks** are filmed but get no comment, because GitHub gives them no write access.
-- **Windows** is untested. Chromium is the only browser.
+- **Windows** recording prefers installed Google Chrome, including in headless mode. If Chrome is missing,
+  Torinao tries Playwright's Chromium. Install Chrome if the recording window opens but does not respond.
 
 ## Privacy
 

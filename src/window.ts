@@ -34,9 +34,10 @@ export class Window {
 
   // program is another browser to start. Only the tests use it, to see what happens when a browser does not start.
   static async open(url: string, { width, height }: { width: number; height: number }, headless = false, program?: string): Promise<Window> {
-    // Ubuntu can restrict user namespaces for browsers outside its system profiles.
-    // Prefer system Chrome there even for headless recorder tests.
-    const installed = program ? undefined : !headless || process.platform === "linux" ? INSTALLED.find(path => existsSync(path)) : undefined;
+    // Ubuntu can restrict user namespaces, and the Windows sandbox can deny access
+    // to Playwright's cached Chromium. Prefer installed Chrome on both, even headless.
+    const preferChrome = !headless || process.platform === "linux" || process.platform === "win32";
+    const installed = !program && preferChrome ? INSTALLED.find(path => existsSync(path)) : undefined;
     const profile = await mkdtemp(join(tmpdir(), `torinao-window-${process.pid}-`)), port = await freePort();
     const child = spawn(program ?? installed ?? chromium.executablePath(), [
       `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", ...AWAKE, `--window-size=${width},${height + 90}`,
