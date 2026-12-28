@@ -48,7 +48,7 @@ test("broken pages and selectors fail with the shot's name", async () => {
   await assert.rejects(run(config("#c33", "  - name: sel\n    selector: .nope"), root), /Nothing on \/ matches/);
 });
 test("an app that crashes shows its output", async () => {
-  await assert.rejects(run(parseConfig(`start: "echo out of coffee; exit 3"\nurl: http://localhost:${port}\nshots:\n  - name: a`), root), /out of coffee/);
+  await assert.rejects(run(parseConfig(`start: "echo out of coffee&& exit 3"\nurl: http://localhost:${port}\nshots:\n  - name: a`), root), /out of coffee/);
 });
 test("redacted text really is gone from the picture", async () => {
   // With the text removed, a page with other secret text of the same size gives the same picture.

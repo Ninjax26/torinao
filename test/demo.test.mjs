@@ -170,6 +170,11 @@ test("the preview gives out nothing but the demo, and the demo holds no hidden f
   const ask = path => new Promise((done, fail) => request({ port, path, host: "127.0.0.1" }, answer => { let text = ""; answer.on("data", part => { text += part; }); answer.on("end", () => done(text)); }).on("error", fail).end());
   try { for (const path of ["/../private.txt", "/..%2fprivate.txt", "/%2e%2e/private.txt", "/..%5cprivate.txt", "//../private.txt", "/%00", "/%", "/C:/Windows/win.ini"]) assert.doesNotMatch(await ask(path), /^private|\[fonts\]/, path); } finally { here.close(); }
 });
+test("a secret that shots.yml puts in the browser does not get into the demo", async () => {
+  const { root, config } = await project(), lines = [], secret = "tok_" + "9f3a"; config.localStorage = { token: secret, look: "{theme}", user: JSON.stringify({ mail: "ada@lovelace.org", apiKey: secret }) };
+  const { folder } = await makeDemo(root, config, "shop", { ...quiet, say: text => lines.push(text) }), made = await readFile(join(folder, "torinao-demo.js"), "utf8");
+  assert.ok(!made.includes(secret) && !made.includes("lovelace")); assert.ok(made.includes("{theme}")); assert.match(lines.join("\n"), /token, user under localStorage in shots\.yml looked like a secret/);
+});
 test("never replaces a folder it did not make, and explains what is missing", async () => {
   const { root, config } = await project(), make = (name, options) => makeDemo(root, config, name, { ...quiet, ...options });
   await assert.rejects(make("nope"), /no shot called "nope"/); await assert.rejects(make("plain"), /no saved answers/); await assert.rejects(make("shop", { build: "out" }), /There is no index.html in out/);
@@ -195,6 +200,7 @@ test("unusual ways to reach storage, the date and an answer work as well", () =>
 test("a form that would leave for the server stays, and says so", () => visit(async page => {
   await page.evaluate(() => { document.body.innerHTML = '<form method="post" action="/save"><button>Save</button></form>'; }); const before = page.url();
   await page.getByRole("button", { name: "Save" }).click(); await page.getByText("That is not part of this demo.").waitFor(); assert.equal(page.url(), before);
+  await page.evaluate(() => { document.forms[0].action = "https://api.shop.test/save"; document.forms[0].submit(); }); await page.waitForTimeout(200); assert.equal(page.url(), before);
 }));
 test("works where storage is blocked, such as in a frame on another site", async () => {
   const page = await browser.newPage(); await page.addInitScript(() => { for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { configurable: true, get() { throw new DOMException("blocked", "SecurityError"); } }); });

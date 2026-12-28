@@ -31,8 +31,8 @@ async function project() {
   return { root, app, path };
 }
 after(async () => { for (const { root, app } of made) { app.close(); await rm(root, { recursive: true, force: true }); } });
-// Folders the recording window keeps its login in. None may be left behind.
-const profiles = async () => (await readdir(tmpdir())).filter(name => name.startsWith("torinao-window-")).sort();
+// Folders the recording window keeps its login in. None may be left behind. Other tests have their own at the same time.
+const profiles = async () => (await readdir(tmpdir())).filter(name => name.startsWith(`torinao-window-${process.pid}-`)).sort();
 
 // Recording takes a while, so the tests that need one share it. When it fails, each of them says so.
 let recording; const recorded = () => recording ??= record().catch(error => { throw new Error(`The recording this test needs could not be made: ${error.message}`, { cause: error }); });
@@ -187,8 +187,9 @@ test("a login packed in base64 is cleaned inside other text too", () => {
   for (const out of [new Cleaner().text(`session ${packed} saved`), new Cleaner().request(`https://app.test/back?data=${packed}`)]) assert.deepEqual(JSON.parse(Buffer.from(/eyJ[\w-]+/.exec(out)[0], "base64url")), { access_token: REMOVED });
 });
 test("nearly every random key is recognised", () => {
+  // The README says 1 in 25 of the shortest. About 45 of 2000 is usual, and chance moves that by a dozen or more.
   for (const make of [() => randomBytes(16).toString("hex"), () => randomBytes(32).toString("base64url"), () => randomBytes(15).toString("base64url").replace(/[-_]/g, "x"), () => randomBytes(16).toString("base64url")]) {
-    const missed = Array.from({ length: 2000 }, make).filter(key => !isCode(key)); assert.ok(missed.length < 60, `${missed.length} of 2000, such as ${missed[0]}`);
+    const missed = Array.from({ length: 2000 }, make).filter(key => !isCode(key)); assert.ok(missed.length < 80, `${missed.length} of 2000, such as ${missed[0]}`);
   }
 });
 test("the same question gets its own answer, and asking again gets the next one", () => {

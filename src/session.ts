@@ -104,11 +104,15 @@ export class Session {
       messages: messages.flatMap(({ after, text, ...message }): Message[] => {
         const at = after ? list.indexOf(this.saved.get(after)!) : -1;
         // What cannot be cleaned is not saved.
-        try { return [{ ...message, text: message.binary ? text : this.cleaner.message(text), ...(at < 0 ? {} : { after: at }) }]; } catch { this.notes.add("A live message could not be checked for secrets, so it was not saved."); return []; }
+        try {
+          const bytes = message.binary && message.from === "server" ? this.cleaner.bytes(Buffer.from(text, "base64")) : undefined;
+          if (bytes === null) { this.notes.add("Some live messages are in a format of their own and seem to hold something private. They were not saved, so the film may miss them."); return []; }
+          return [{ ...message, text: message.binary ? bytes?.toString("base64") ?? "" : this.cleaner.message(text), ...(at < 0 ? {} : { after: at }) }];
+        } catch { this.notes.add("A live message could not be checked for secrets, so it was not saved."); return []; }
       }),
     }));
     const binary = sockets.flatMap(({ messages }) => messages).filter(({ binary, from }) => binary && from === "server").length;
-    if (binary) this.notes.add(`${binary} live messages were not text. They were saved as they are, so nothing could be taken out of them.`);
+    if (binary) this.notes.add(`${binary} live messages were not text. Nothing in them looked private, but look at where they came from.`);
     return sockets;
   }
 
@@ -127,7 +131,14 @@ export class Session {
       if (data.length > MOST) { this.notes.add(`${where} is larger than 8 MB, so it was not saved.`); return; }
       const readable = /json|text|xml|x-ndjson|event-stream|urlencoded/.test(type) || !type;
       const ask = askOf(request, this.cleaner);
-      const answer: Answer = { method: request.method(), url: this.cleaner.request(request.url()), ...(ask === undefined ? {} : { ask }), status: response.status(), type, body: readable ? this.cleaner.json(data.toString("utf8")) : data.toString("base64"), ...(readable ? {} : { binary: true as const }) };
+      // Pictures and documents are saved as they are. Other data may hold anything.
+      let kept = data;
+      if (!readable && /octet-stream|protobuf|msgpack|messagepack|cbor|grpc/.test(type)) {
+        const bytes = this.cleaner.bytes(data);
+        if (!bytes) { this.notes.add(`${where} is in a format of its own and seems to hold something private, so it was not saved.`); return; }
+        kept = bytes;
+      }
+      const answer: Answer = { method: request.method(), url: this.cleaner.request(request.url()), ...(ask === undefined ? {} : { ask }), status: response.status(), type, body: readable ? this.cleaner.json(data.toString("utf8")) : kept.toString("base64"), ...(readable ? {} : { binary: true as const }) };
       this.answers.push({ order, answer }); this.saved.set(request, answer);
     })();
     const job = work.catch(() => { this.notes.add(`${where} could not be checked for secrets, so it was not saved.`); });

@@ -236,11 +236,12 @@ jobs:
 
 - **Pages your server makes** need the app and a [test account](#pages-behind-a-server-login) to be filmed. Saved answers alone
   are not enough.
-- **Live connections** (WebSockets) are saved, and Socket.IO was tried. Messages in a format that is not text are saved as they
-  are. Firebase sign-in was tried. Firestore was not.
+- **Live connections** (WebSockets) are saved, and Socket.IO was tried. Messages in a format of their own are saved only
+  when nothing in them looks private. Firebase sign-in was tried. Firestore was not.
 - **Live demos** need an app that builds to plain files. Apps whose own server makes the pages, as many Next.js apps do, do not
-  work. Links and forms that go straight to a server lead nowhere. Pictures
-  and scripts on other sites that you did not record are still loaded from there.
+  work. Links and forms that go straight to a server lead nowhere. Pictures,
+  scripts and frames of other sites that you did not record are still loaded from there, and requests from a web worker are not
+  answered.
 - **Recording on Ubuntu 23.10 or newer** needs Google Chrome installed. Ubuntu does not let the browser Torinao downloads
   protect itself, so it does not start for `record`. Taking pictures and films works without Chrome.
 - **Google sign-in** while recording may be refused by Google. Use another way to sign in, or a demo account.

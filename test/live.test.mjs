@@ -113,3 +113,24 @@ test("secrets are found in the ways that live connections and streamed answers w
   // Ordinary things that only look alike.
   const plain = '{"auth":true,"pin":1,"rule":{"auth":"required","pin":"top"},"author":"Ada","menu":["login","Settings"],"compass":"north"}'; assert.equal(new Cleaner().json(plain), plain);
 });
+test("data in a format of its own is only saved when nothing in it looks private", () => {
+  const pack = (...parts) => Buffer.concat(parts.flatMap(part => [Buffer.from([0x82, 0xa5, 0xff, part.length]), Buffer.from(part)])), bytes = data => new Cleaner().bytes(data);
+  const plain = pack("title", "Milk and bread"); assert.ok(plain.equals(bytes(plain)));
+  for (const secret of ["ada@lovelace.org", "Zx81Lm29Qk47Vb63", "Bearer " + "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"]) assert.equal(bytes(pack("who", secret)), null, secret);
+  assert.equal(String(bytes(Buffer.from('{"token":"abc","n":1}'))), '{"token":"removed-by-torinao","n":1}');
+  // What was seen as a secret elsewhere is known here too.
+  const cleaner = new Cleaner(); cleaner.secret("plain words here"); assert.equal(cleaner.bytes(pack("x", "plain words here")), null);
+});
+test("a demo keeps apart everything a page can store, even when nothing was recorded there", () => demo({}, async (page, url) => {
+  await page.route("**/mine", route => route.fulfill({ contentType: "text/html", body: "mine" })); const mine = new URL("mine", url).href;
+  const look = () => page.evaluate(async () => {
+    const db = await new Promise((done, fail) => { const request = indexedDB.open("notes", 1); request.onupgradeneeded = () => request.result.createObjectStore("all"); request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
+    const all = db.transaction("all", "readwrite").objectStore("all"), was = await new Promise(done => { all.get("who").onsuccess = event => done(event.target.result ?? null); }); all.put(document.title, "who"); db.close();
+    const cache = await caches.open("pages"), old = await (await caches.match("/kept"))?.text() ?? null; await cache.put("/kept", new Response(document.title));
+    return [was, old, await caches.keys(), await caches.has("pages")];
+  });
+  await page.goto(mine); await page.evaluate(() => { document.title = "visitor"; }); assert.deepEqual(await look(), [null, null, ["pages"], true]);
+  await page.goto(url); await page.evaluate(() => { document.title = "demo"; }); assert.deepEqual(await look(), [null, null, ["pages"], true]); assert.equal((await look())[0], "demo"); assert.equal(await page.evaluate(() => typeof window.cookieStore), "undefined");
+  // The WebKit of Playwright forgets what is in a cache on the next page, with or without a demo.
+  await page.goto(mine); const [database, cache] = await look(); assert.equal(database, "visitor"); if (process.env.TORINAO_DEMO_BROWSER !== "webkit") assert.equal(cache, "visitor");
+}));

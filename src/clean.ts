@@ -111,6 +111,14 @@ export class Cleaner {
     if (/^(CONNECT|STOMP)\r?\n/.test(source)) source = source.replace(/^([\w-]+):(.+)$/gm, (all, name: string, value: string) => SECRET.test(name) ? `${name}:${this.remove(value)}` : all);
     return this.json(source.replace(/^(PASS|AUTH|AUTHENTICATE) (\S.*)$/i, (_, word: string, value: string) => `${word} ${this.remove(value)}`));
   }
+  // Data that is not marked as text. Returns it cleaned when it is text after all, as it is when nothing in it
+  // looks private, and null when something does, because it cannot be taken out of a format nobody here can read.
+  bytes(data: Buffer): Buffer | null {
+    const text = data.toString("utf8");
+    if (Buffer.from(text).equals(data) && !/[\0-\x08\x0e-\x1f]/.test(text)) return Buffer.from(this.json(text));
+    const raw = data.toString("latin1");
+    return new Cleaner().text(raw) === raw && ![...this.secrets].some(secret => raw.includes(secret)) ? data : null;
+  }
   json(source: string): string {
     const whole = this.wrapped(source, false); if (whole !== null) return whole;
     const parts = source.split(BREAK);

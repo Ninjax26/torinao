@@ -38,12 +38,18 @@ test("a project it cannot start gets a clear answer", async () => {
   assert.equal((await look(empty)).start, undefined);
   await assert.rejects(init(empty, { action: true }, () => {}), /Could not tell how to start/);
 });
-test("the server behind the shell gets time to clean up", async () => {
+test("the server behind the shell gets time to clean up", { skip: process.platform === "win32" && "Windows ends a program at once" }, async () => {
   const mark = join(root, "clean"), server = join(root, "slow.mjs");
   await writeFile(server, `import{createServer}from"node:http";import{writeFileSync}from"node:fs";createServer((q,r)=>r.end()).listen(0,function(){console.log("http://localhost:"+this.address().port)});process.on("SIGTERM",()=>setTimeout(()=>{writeFileSync(${JSON.stringify(mark)},"yes"+(process.env.CLAUDECODE??""));process.exit()},700))`);
   process.env.CLAUDECODE = "1";
   const running = await startApp(`node ${server}; true`, null); await running.stop();
   assert.equal(await readFile(mark, "utf8"), "yes");
+});
+test("the server behind the shell is gone after it is stopped", async () => {
+  const server = join(root, "plain.mjs"); await writeFile(server, `import{createServer}from"node:http";createServer((q,r)=>r.end()).listen(0,function(){console.log("http://localhost:"+this.address().port)})`);
+  const running = await startApp(`node "${server}" && echo done`, null); assert.ok((await fetch(running.url)).ok); await running.stop();
+  let answers = true; for (let i = 0; i < 30 && answers; i++) { answers = await fetch(running.url).then(() => true, () => false); if (answers) await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.equal(answers, false);
 });
 for (const name of ["SIGINT", "SIGHUP"]) test(`the app does not stay behind when torinao gets ${name}`, { skip: process.platform === "win32" && "Windows has no such signals" }, async () => {
   const server = join(root, "stay.mjs");

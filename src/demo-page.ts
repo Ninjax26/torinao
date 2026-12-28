@@ -81,8 +81,9 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
 
   // ---- The browser's database, where Firebase and others keep the login. The demo has its own, next to the visitor's.
   const PLACE = `torinao-demo ${home.pathname} `, mine = `${PLACE}${state.id} `;
-  if (data.databases?.length && window.indexedDB) {
-    const factory = window.indexedDB, open = factory.open.bind(factory), drop = factory.deleteDatabase.bind(factory), all = factory.databases?.bind(factory);
+  let factory: IDBFactory | null = null; try { factory = window.indexedDB; } catch { /* it is blocked, so there is nothing to keep apart */ }
+  if (factory) {
+    const open = factory.open.bind(factory), drop = factory.deleteDatabase.bind(factory), all = factory.databases?.bind(factory);
     const bytes = (text: string) => Uint8Array.from(atob(text), letter => letter.charCodeAt(0)), ARRAYS: Record<string, new (buffer: ArrayBuffer) => unknown> = { i8: Int8Array, ui8: Uint8Array, ui8c: Uint8ClampedArray, i16: Int16Array, ui16: Uint16Array, i32: Int32Array, ui32: Uint32Array, f32: Float32Array, f64: Float64Array, bi64: BigInt64Array, bui64: BigUint64Array };
     const plain = (value: any, seen: unknown[] = []): unknown => {
       if (Array.isArray(value)) {
@@ -100,7 +101,7 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     };
     const path = ({ keyPath, keyPathArray }: { keyPath?: string; keyPathArray?: string[] }) => keyPathArray ?? keyPath ?? null;
     // The app may open its database right away. The browser lets it wait until this is done, because this came first.
-    if (first) for (const { name, version, stores } of data.databases) {
+    if (first) for (const { name, version, stores } of data.databases ?? []) {
       const request = open(mine + name, version);
       request.onupgradeneeded = () => {
         for (const store of stores) {
@@ -119,6 +120,17 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     const own = Object.getOwnPropertyDescriptor(IDBDatabase.prototype, "name")!;
     Object.defineProperty(IDBDatabase.prototype, "name", { ...own, get() { const name = own.get!.call(this) as string; return name.startsWith(mine) ? name.slice(mine.length) : name; } });
   }
+
+  // Other places where a page can keep something.
+  if (window.caches) {
+    const store = CacheStorage.prototype, { open, has, delete: drop, keys } = store;
+    const own = async (list: CacheStorage) => (await keys.call(list)).filter(name => name.startsWith(mine)).map(name => name.slice(mine.length));
+    store.open = function (name) { return open.call(this, mine + name); }; store.has = function (name) { return has.call(this, mine + name); };
+    store.delete = function (name) { return drop.call(this, mine + name); }; store.keys = function () { return own(this); };
+    store.match = async function (request, options) { for (const name of options?.cacheName === undefined ? await own(this) : [options.cacheName]) { const found = await has.call(this, mine + name) && await (await open.call(this, mine + name)).match(request, options); if (found) return found; } return undefined; };
+  }
+  if (navigator.storage?.getDirectory) { const top = navigator.storage.getDirectory.bind(navigator.storage); navigator.storage.getDirectory = async () => (await top()).getDirectoryHandle(mine.trim().replace(/[^\w-]+/g, "-"), { create: true }); }
+  if ("cookieStore" in window) Object.defineProperty(window, "cookieStore", { value: undefined, configurable: true });
 
   // ---- Finding the answer.
   const all = data.answers, WRITE = (item: Kept) => !/^(GET|HEAD)$/.test(item.method);
@@ -216,6 +228,9 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   window.fetch = reply;
   // A form that the app does not handle itself would leave the demo for a server that is not there.
   addEventListener("submit", event => { const form = event.target as HTMLFormElement; if (!event.defaultPrevented && form.method === "post") { event.preventDefault(); refuse(`form ${form.action}`, []); } });
+  // Sent by code, a form does not announce itself.
+  const submit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { if (this.method === "post") refuse(`form ${this.action}`, []); else submit.call(this); };
 
   class DemoRequest extends EventTarget {
     static UNSENT = 0; static OPENED = 1; static HEADERS_RECEIVED = 2; static LOADING = 3; static DONE = 4;

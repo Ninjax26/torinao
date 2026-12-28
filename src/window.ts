@@ -13,12 +13,17 @@ const INSTALLED = [
   ...[env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean).map(base => `${base}\\Google\\Chrome\\Application\\chrome.exe`),
 ];
 
+// The person goes back to the terminal, which may cover the window. The page then has to go on answering,
+// or nothing can connect to it. Windows is the strictest about this. There, Chrome also starts itself again
+// when the terminal runs as an administrator, and the window would no longer belong to torinao.
+const AWAKE = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", ...(process.platform === "win32" ? ["--disable-features=CalculateNativeWinOcclusion", "--do-not-de-elevate"] : [])];
+
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once("error", reject); server.listen(0, "127.0.0.1", () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)); }); });
 
 // An ordinary browser window with an empty profile of its own. Nothing is connected to it until attach(),
 // so the person signs in by themselves. The profile, and the login in it, is deleted on close.
 export class Window {
-  private browser: Browser | null = null;
+  private browser: Browser | null = null; private silent = false;
   // The login must not stay behind when the terminal is closed or torinao is stopped.
   private readonly interrupted = () => { this.child.kill("SIGKILL"); try { rmSync(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* nothing more can be done */ } process.exit(130); };
   readonly closed: Promise<void>;
@@ -32,9 +37,9 @@ export class Window {
     // Ubuntu can restrict user namespaces for browsers outside its system profiles.
     // Prefer system Chrome there even for headless recorder tests.
     const installed = program ? undefined : !headless || process.platform === "linux" ? INSTALLED.find(path => existsSync(path)) : undefined;
-    const profile = await mkdtemp(join(tmpdir(), "torinao-window-")), port = await freePort();
+    const profile = await mkdtemp(join(tmpdir(), `torinao-window-${process.pid}-`)), port = await freePort();
     const child = spawn(program ?? installed ?? chromium.executablePath(), [
-      `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", `--window-size=${width},${height + 90}`,
+      `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--no-first-run", "--no-default-browser-check", ...AWAKE, `--window-size=${width},${height + 90}`,
       ...(installed ? [] : ["--use-mock-keychain", "--password-store=basic"]), ...(headless ? ["--headless=new"] : []), ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), url,
     ], { stdio: ["ignore", "ignore", "pipe"] });
     // Never print raw browser output. It can contain the recording URL or profile path.
@@ -58,9 +63,16 @@ export class Window {
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
     throw new Error(`The browser window could not be opened. ${installed ? "System Chrome" : "Playwright Chromium"} on ${process.platform}: ${reason}.${diagnostic && !installed ? " Install Google Chrome, then record again." : ""}`);
   }
-  async attach(): Promise<Browser> { return this.browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`); }
+  async attach(): Promise<Browser> {
+    try { return this.browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`); } catch (error) {
+      if ((error as Error).name !== "TimeoutError") throw error;
+      this.silent = true; throw new Error("The browser window is open but does not answer. Close other tabs in it, leave it where you can see it, and record again.");
+    }
+  }
   async close() {
-    try { const session = await (await this.attach()).newBrowserCDPSession(); await session.send("Browser.close"); } catch { /* It is closed already. */ }
+    // Asking again would only take as long as the first time.
+    if (this.silent) this.child.kill("SIGKILL");
+    else try { const session = await (await this.attach()).newBrowserCDPSession(); await session.send("Browser.close"); } catch { /* It is closed already. */ }
     const timer = setTimeout(() => this.child.kill("SIGKILL"), 5000); await this.closed; clearTimeout(timer);
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.off(signal, this.interrupted);
     // The browser may still be writing its last files.

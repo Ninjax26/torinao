@@ -3,6 +3,7 @@ import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promi
 import { createServer } from "node:http";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { loadAnswers } from "./answers.js";
+import { Cleaner } from "./clean.js";
 import { ConfigError, type Config } from "./config.js";
 import { demoPage, type Database, type DemoData } from "./demo-page.js";
 import { fakeSockets, matcher } from "./sockets.js";
@@ -64,13 +65,15 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
     }
     answers.push({ ...answer, body: "", file });
   }
-  const { about: _, databases, ...rest } = saved, data: DemoData = { ...rest, databases: databases as Database[] | undefined, answers, settings: Object.entries(config.localStorage), page: shot.page, built };
+  // shots.yml may be private, but the demo is not.
+  const cleaner = new Cleaner(), settings = Object.entries(config.localStorage).map(([key, value]): [string, string] => [key, cleaner.sweep(String(cleaner.value(value, key)))]), left = settings.filter(([key, value]) => value !== config.localStorage[key]).map(([key]) => key);
+  const { about: _, databases, ...rest } = saved, data: DemoData = { ...rest, databases: databases as Database[] | undefined, answers, settings, page: shot.page, built };
   await writeFile(join(folder, SCRIPT), `// ${MARK} It answers the app from a recording, so nothing is sent anywhere.\n(${demoPage})(JSON.parse(${JSON.stringify(JSON.stringify(data))}), ${matcher}, ${fakeSockets});\n`);
 
-  // connect-src: even if something above missed a request, the browser would not let it out.
+  // Even if something above missed a request or a form, the browser would not let it out.
   for (const page of pages) {
     const up = base.startsWith("/") ? base : "../".repeat(page.split("/").length - 1) || "./";
-    const head = `<meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob:"><script charset="utf-8" src="${up}${SCRIPT}"></script>`;
+    const head = `<meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob:; form-action 'self'"><script charset="utf-8" src="${up}${SCRIPT}"></script>`;
     const html = await readFile(join(folder, page), "utf8"), next = /<head(\s[^>]*)?>/i.test(html) ? html.replace(/<head(\s[^>]*)?>/i, all => all + head) : html.replace(/^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?/i, all => all + head);
     await writeFile(join(folder, page), next);
   }
@@ -84,6 +87,7 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
   for (const [key, { times, bytes }] of rows) say(`    ${key}${times > 1 ? `  ×${times}` : ""}${bytes ? `  ${size(bytes)}` : ""}`);
   for (const { url, messages } of saved.sockets ?? []) say(`    LIVE ${many ? new URL(url).host : ""}${new URL(url).pathname}  ×${messages.length}`);
   const stored = [...saved.local, ...saved.session, ...saved.cookies].map(({ name }) => name).concat(Object.keys(config.localStorage), (saved.databases as Database[] | undefined ?? []).map(({ name }) => `database ${name}`));
+  if (left.length) say(`    ${left.join(", ")} under localStorage in shots.yml looked like a secret or an email address, so it was replaced.`);
   if (stored.length) say(`    KEPT IN THE BROWSER ${[...new Set(stored)].join(", ")}`);
   for (const { file, bytes, from } of files.slice(0, 12)) say(`    FILE anyone can download: ${file}  ${size(bytes)}  (from ${from})`);
   if (files.length > 12) say(`    and ${files.length - 12} more files in ${FILES}`);
