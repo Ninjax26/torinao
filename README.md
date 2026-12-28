@@ -45,12 +45,12 @@ In your project's folder:
 npx torinao init
 ```
 
-It starts your app, finds its address and pages, checks whether dark mode looks different, and then writes
-`shots.yml`, marks a place in your README, adds the GitHub Action and takes the first pictures. Nothing you
-already have is overwritten.
+It starts your app, finds its address and pages, checks for dark mode, writes `shots.yml` and takes the first pictures.
+It adds a picture marker to your README. At the root of a Git repository it also adds the GitHub Action unless you
+pass `--no-action`. It leaves existing workflow files alone. If you already have `shots.yml`, run `npx torinao` instead.
 
-If it cannot tell how to start your app: `npx torinao init --start "make dev"`, or `--url http://localhost:8080`
-if the app is already running. `--no-action` leaves out the GitHub Action.
+If Torinao cannot find the start command, use `npx torinao init --start "make dev"`. For an app already running at
+a known address, use `npx torinao init --url http://localhost:8080`.
 
 ## Use it
 
@@ -84,11 +84,13 @@ and fills in the README. `npx torinao check` saves nothing and exits with 1 if a
 npx torinao record workspace
 ```
 
+On Windows, install [Google Chrome](https://google.com/chrome) before recording.
+
 A browser window opens. Sign in, go to where the film should begin, and press Enter in the terminal. Use your app once.
 Press **Stop and save**. That is the whole script: Torinao writes your clicks and typing into `shots.yml` and
 films them.
 
-It also saves what your server answered, in `.torinao/workspace.json`. From then on the film needs **no login, no
+When there are responses or browser state to replay, it saves them in `.torinao/workspace.json`. From then on the film needs **no login, no
 server and no paid AI calls**, here or on GitHub, and shows the same data every time. Only your front end runs.
 
 - **Your login stays yours.** You sign in yourself, and that part is not recorded. See [Privacy](#privacy).
@@ -102,7 +104,16 @@ npm run build          # or however you build your app
 npx torinao demo workspace
 ```
 
-This copies your built app into `demo-site`, together with the answers you recorded, and opens it on your computer to try.
+This copies your built app into `demo-site` with the recorded data. In an interactive terminal, open the printed
+local URL to try it. In CI or with redirected output, the command only builds the folder.
+
+- **Check the recording first.** The shot needs an `answers` file in `shots.yml`. Typing into a form that only changes
+  the page can produce a film without saving any responses. If your app loads data, trigger that request after you
+  start recording. For a fully static app with no data to replay, you can serve the built files directly.
+- **Use a static build.** Vite normally writes `dist`. For SvelteKit, use `adapter-static` and prerender your pages.
+  For plain HTML, copy just the public files into `dist`, including `index.html`. For another output folder, use
+  `npx torinao demo workspace --build path/to/folder`. Keep private files and recordings outside the build folder.
+
 It is your real app and not a video: people click, type and scroll by themselves. The recording answers instead of your
 server, so there is **no signup, no server to run and no AI bill**.
 

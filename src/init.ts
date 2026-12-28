@@ -18,11 +18,16 @@ export async function look(root: string): Promise<Project> {
   const has = (file: string) => existsSync(join(root, file));
   const manager: Manager = has("pnpm-lock.yaml") ? "pnpm" : has("yarn.lock") ? "yarn" : has("bun.lock") || has("bun.lockb") ? "bun" : "npm";
   const base = { name: basename(root), manager, hide: [] };
-  if (!has("package.json")) return has("index.html") ? { ...base, start: "npx --yes serve -l 3000 .", port: 3000 } : base;
+  const plain: Project = has("index.html") ? { ...base, start: "npx --yes serve -l tcp://127.0.0.1:3000 .", port: 3000 } : base;
+  if (!has("package.json")) return plain;
   let pack: { name?: string; scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   try { pack = JSON.parse(await readFile(join(root, "package.json"), "utf8")); } catch { throw new ConfigError("package.json is not valid JSON."); }
   const script = ["dev", "develop", "serve", "start", "preview"].find(name => pack.scripts?.[name]);
   const uses = { ...pack.dependencies, ...pack.devDependencies };
+  // Installing the CLI itself can create package.json in a static site.
+  if (!script && plain.start && uses.torinao && Object.keys(uses).every(key => key === "torinao" || key === "serve")) {
+    return { ...plain, name: pack.name ?? base.name };
+  }
   // These draw their own buttons over the page while developing.
   return { ...base, name: pack.name ?? base.name, start: script && `${manager === "yarn" ? "yarn" : `${manager} run`} ${script}`, hide: [...(uses.next ? ["nextjs-portal"] : []), ...(uses.astro ? ["astro-dev-toolbar"] : [])] };
 }

@@ -73,7 +73,7 @@ export async function recordShot(root: string, path: string, name: string, { fro
   say(`Added "${name}" with ${steps.length} ${steps.length === 1 ? "step" : "steps"} to shots.yml. You can edit them there.`);
   if (uses) {
     const places = [...new Set(saved.answers.map(({ url }) => new URL(url).host))];
-    say(`Saved ${saved.answers.length} answers${places.length ? ` from ${places.join(", ")}` : ""} in ${file}.${session!.cleaner.removed ? ` ${session!.cleaner.removed} tokens and passwords were removed.` : ""}`);
+    say(`Saved ${saved.answers.length} ${saved.answers.length === 1 ? "answer" : "answers"}${places.length ? ` from ${places.join(", ")}` : ""} in ${file}.${session!.cleaner.removed ? ` ${session!.cleaner.removed} tokens and passwords were removed.` : ""}`);
     const files = saved.answers.filter(({ binary }) => binary).length;
     if (files) say(`${files} of them ${files === 1 ? "is a file, such as a picture or PDF, and was" : "are files, such as pictures or PDFs, and were"} saved as they are.`.replace("as they are", files === 1 ? "as it is" : "as they are"));
     say("Look through that file before you commit it. Emails were replaced, but names and other text are what you saw on screen.");
