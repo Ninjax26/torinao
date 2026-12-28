@@ -18,11 +18,14 @@ The tests film real pages, so they take two to three minutes.
 | `src/capture.ts`, `src/record.ts`, `src/film.ts` | Pictures, the steps of a film, and the finished film |
 | `src/record-command.ts`, `src/session.ts`, `src/window.ts` | `torinao record` |
 | `src/clean.ts`, `src/answers.ts` | Takes secrets out of saved answers, and plays the answers back |
+| `src/demo.ts`, `src/demo-page.ts` | `torinao demo`, and the part of it that runs in the visitor's browser |
+| `src/login.ts`, `src/sockets.ts`, `src/mp4.ts` | Signing in with a test account, live connections, and videos |
 | `src/report.ts`, `src/publish.ts` | The GitHub Action |
 
 Rules that matter here:
 
 - The same app must give the same picture. A change to `stage.ts` or `film.ts` needs a test that repeats it.
 - A change to `clean.ts` needs a test that shows the secret is gone.
+- A change to `demo-page.ts` or `sockets.ts` is tested in all browsers: `npx playwright install firefox webkit`, then `TORINAO_DEMO_BROWSER=webkit node --test test/demo.test.mjs test/live.test.mjs`, and the same with `firefox`.
 - The job that runs an app never gets write access. The job with write access never runs an app.
 - Messages are plain sentences that say what to do next.

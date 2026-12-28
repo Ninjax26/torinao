@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 
 // Saved answers end up in a repository, so everything that could open an account is taken out first.
-const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$/i;
+const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|pwd$|access[-_]?key([-_]?id)?$|^(auth|pin)$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$/i;
 // One long word of mixed letters and digits, which is how keys look and names do not.
 const RANDOM = /^(?=.*\d)(?=.*[a-z])[\w+/=.~-]{16,}$/i, KNOWN = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$|^\d{4}-\d\d-\d\dT|^https?:|@/i;
 // In an address, these belong to a sign-in that is being finished.
-const IN_ADDRESS = /^(code|state|nonce|key)$|^x-(amz|goog)-/i;
+const IN_ADDRESS = /^(code|state|nonce|key|ticket)$|^x-(amz|goog)-/i;
 // But state=in_progress and key=created_at only filter or sort a list, and code=US is a country.
 const ordinary = (name: string, value: string) => /^(state|key)$/i.test(name) ? /^[a-z]{1,14}([ _.-][a-z]{1,14})*$/i.test(value) : /^code$/i.test(name) && /^[a-z]{2,3}$/i.test(value);
 // Keys and codes jump between capitals, small letters and digits all the time. Words, names of things and dates do not.
@@ -33,11 +33,16 @@ const IN_TEXT = /((?:^|[?&#;])([\w.%-]+)=)([^&\s"'<>#\\]+)/gm;
 const AUTH_HEADER = /(\bAuthorization:[ \t]*(?:Bearer|Basic)[ \t]+)([^\s"',;<>\\]+)/gi;
 const EMAIL = /\b(?:[\w.+-]|%2B){1,64}(@|%40)[\w-]+(?:\.[\w-]+)+\b/g;
 export const REMOVED = "removed-by-torinao";
+// Some messages give a login without naming its parts, such as ["login", "ada", "her password"].
+const SIGNS_IN = /^(.*[./:_-])?(log_?in|sign_?in|auth|authenticate|authorize)$/i;
+// One JSON per line, as streamed answers have it. Server-sent events write "data:" in front, SockJS an "a".
+const LINE = /^(data: ?|a)?([[{].*)$/, BREAK = /(\r?\n|\u001e)/;
 
 export class Cleaner {
   private people = new Map<string, string>();
   private secrets = new Set<string>();
   removed = 0;
+  private live = false;
 
   // Remembers a secret, so that sweep() finds it wherever else it turns up.
   secret(value: string) { if (value.length >= 10 && !value.includes(REMOVED)) this.secrets.add(value); }
@@ -97,20 +102,41 @@ export class Cleaner {
     } catch { /* it only looked like JSON */ }
     return null;
   }
-  json(source: string): string { return this.wrapped(source, false) ?? this.text(source); }
+  // A message of a live connection. Socket.IO puts numbers and a room in front of its JSON.
+  message(source: string): string { this.live = true; try { return this.said(source); } finally { this.live = false; } }
+  private said(source: string): string {
+    const [, start, rest] = /^(\d{1,8}(?:\/[^,[{]*,)?)([[{][\s\S]*)$/.exec(source) ?? [];
+    if (rest) return start + this.json(rest);
+    // STOMP, which writes its login like the headers of a request, and commands such as PASS.
+    if (/^(CONNECT|STOMP)\r?\n/.test(source)) source = source.replace(/^([\w-]+):(.+)$/gm, (all, name: string, value: string) => SECRET.test(name) ? `${name}:${this.remove(value)}` : all);
+    return this.json(source.replace(/^(PASS|AUTH|AUTHENTICATE) (\S.*)$/i, (_, word: string, value: string) => `${word} ${this.remove(value)}`));
+  }
+  json(source: string): string {
+    const whole = this.wrapped(source, false); if (whole !== null) return whole;
+    const parts = source.split(BREAK);
+    if (!parts.some(part => LINE.test(part))) return this.text(source);
+    return parts.map((part, i) => { if (i % 2) return part; const [, start = "", rest] = LINE.exec(part) ?? [], clean = rest && this.wrapped(rest, false); return clean ? start + clean : this.text(part); }).join("");
+  }
   // inSecret: this is part of something named like a secret, so anything that looks like a key is taken out as well.
   value(value: unknown, key = "", inSecret = false): unknown {
-    if (typeof value === "number" && SECRET.test(key)) return this.remove(String(value));
+    if (typeof value === "number" && SECRET.test(key) && !(value < 1000 && /^(auth|pin)$/i.test(key))) return this.remove(String(value));
     if (typeof value === "string") {
       if (!value) return value;
-      const named = SECRET.test(key), inside = this.wrapped(value, named || inSecret);
+      // auth: "required" is a setting, and pin: "top" a place.
+      const named = SECRET.test(key) && !(/^(auth|pin)$/i.test(key) && /^[a-z]{1,14}$/i.test(value)), inside = this.wrapped(value, named || inSecret);
       if (inside !== null) return inside;
       const bearer = /^(Bearer )?eyJ[\w-]+\.[\w-]+\.[\w-]*$/i.test(value);
       if (!bearer && (named || inSecret && RANDOM.test(value) && !KNOWN.test(value))) return this.remove(value);
-      return this.text(value);
+      return this.live && /^(CONNECT|STOMP)\r?\n/.test(value) ? this.said(value) : this.text(value);
     }
+    // The browser's database is read as ["o", name, value, name, value] when it holds more than plain JSON.
+    if (Array.isArray(value) && value[0] === "o" && value.length % 2 && value.every((item, i) => i % 2 === 0 || typeof item === "string")) return value.map((item, i) => i % 2 || !i ? i ? this.text(item as string) : item : this.value(item, value[i - 1] as string, inSecret));
+    if (this.live && Array.isArray(value) && value.length > 1 && typeof value[0] === "string" && SIGNS_IN.test(value[0])) return [value[0], ...value.slice(1).map(item => this.value(item, typeof item === "string" ? "password" : key, inSecret))];
     if (Array.isArray(value)) return value.map(item => this.value(item, key, inSecret));
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [this.text(name), this.value(item, name, inSecret)]));
+    const call = this.live && value && typeof value === "object" ? value as Record<string, unknown> : {}, list = ["params", "arguments", "args"].find(name => Array.isArray(call[name]));
+    const signsIn = list && ["method", "target", "event", "type", "action"].some(name => typeof call[name] === "string" && SIGNS_IN.test(call[name] as string));
+    const object = signsIn ? { ...call, [list]: (call[list] as unknown[]).map(item => typeof item === "string" ? this.remove(item) : item) } : value;
+    if (object && typeof object === "object") return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, name, inSecret)]));
     return value;
   }
   url(source: string): string {

@@ -1,10 +1,11 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { launch } from "./browser.js";
 import { capture } from "./capture.js";
 import { compare, type Change } from "./compare.js";
 import { variants, type Config } from "./config.js";
 import { compareFilms } from "./film.js";
+import { signIn, type SignedIn } from "./login.js";
 import { saveReport } from "./report.js";
 import { startApp } from "./server.js";
 import { current, differs, readTakenOn, writeTakenOn, type TakenOn } from "./taken-on.js";
@@ -25,9 +26,11 @@ export async function run(config: Config, root: string, { write = true, report =
       const folder = resolve(root, config.out), now = current(browser.version()), before = await readTakenOn(folder);
       const moved = differs(before, now);
       if (moved) onMoved(before!, now);
+      let signedIn: SignedIn | undefined;
       for (const shot of config.shots) for (const variant of variants(shot)) {
-        const file = join(config.out, variant.file), path = resolve(root, file);
-        const { data, steady, unredacted, unanswered } = await capture(browser, config, shot, variant, root)
+        const file = join(config.out, variant.file).split(sep).join("/"), path = resolve(root, file);
+        if (shot.login) signedIn ??= await signIn(browser, config);
+        const { data, steady, unredacted, unanswered } = await capture(browser, config, shot, variant, root, shot.login ? signedIn : undefined)
           .catch((error: Error) => { throw new Error(`Shot "${shot.name}" (${variant.file}): ${error.message}`); });
         const old = await readFile(path).catch(() => null);
         let change: Change;

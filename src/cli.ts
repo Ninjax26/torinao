@@ -3,7 +3,9 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureBrowser, INSTALL } from "./browser.js";
 import { ConfigError, loadConfig } from "./config.js";
+import { makeDemo, serveDemo } from "./demo.js";
 import { init } from "./init.js";
+import { makeMp4 } from "./mp4.js";
 import { updateReadme } from "./readme.js";
 import { recordShot } from "./record-command.js";
 import { run, type Result } from "./run.js";
@@ -13,6 +15,10 @@ const HELP = `torinao: your README screenshots, always up to date.
   torinao init       Set up this project: finds your app, writes shots.yml and the GitHub Action
   torinao record <name>
                      Film your own use of the app: sign in, click around, stop. Works without a login afterwards
+  torinao demo [name]
+                     Turn that recording into a live demo of your app that needs no server
+  torinao mp4 <name>
+                     Turn a finished film into an MP4, for X and other places that want one
   torinao            Take the pictures in shots.yml and save the ones that changed
   torinao check      Save nothing. Exit with 1 if a picture is out of date
 
@@ -26,7 +32,11 @@ For init:
   --no-action           Leave out the GitHub Action
 
 For record:
-  --from <address>      Record on your live site instead of the app on this computer`;
+  --from <address>      Record on your live site instead of the app on this computer
+
+For demo:
+  --build <folder>      Your built app, if torinao does not find it
+  --out <folder>        Where to put the demo (default: demo-site)`;
 
 const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
 function line(result: Result) {
@@ -35,10 +45,11 @@ function line(result: Result) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { build: { type: "string" }, out: { type: "string", default: "demo-site" }, from: { type: "string" }, start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" } } });
   if (values.help) return console.log(HELP);
   const command = positionals[0] ?? "run";
-  if (positionals.length > (command === "record" ? 2 : 1) || !["init", "record", "run", "check"].includes(command)) throw new ConfigError(`Unknown command "${positionals.join(" ")}".\n\n${HELP}`);
+  if (["record", "demo", "mp4"].includes(command) && positionals.length > 2) throw new ConfigError(`One name is enough: torinao ${command} ${positionals[1]}`);
+  if (positionals.length > (["record", "demo", "mp4"].includes(command) ? 2 : 1) || !["init", "record", "demo", "mp4", "run", "check"].includes(command)) throw new ConfigError(`Unknown command "${positionals.join(" ")}".\n\n${HELP}`);
   const path = resolve(values.config), check = command === "check", report = values.report === undefined ? "" : resolve(values.report), write = !check && !report;
   process.chdir(dirname(path));
   if (command === "init") {
@@ -53,6 +64,21 @@ async function main() {
     console.log("\nFilming it now:");
   }
   const config = await loadConfig(path);
+  if (command === "demo") {
+    const recorded = config.shots.filter(shot => shot.answers).map(({ name }) => name), name = positionals[1] ?? recorded[0];
+    if (!name) throw new ConfigError("Record your app first, for example: torinao record workspace");
+    if (!positionals[1] && recorded.length > 1) throw new ConfigError(`Which recording? For example: torinao demo ${name}\nThere are: ${recorded.join(", ")}`);
+    const { folder, base } = await makeDemo(dirname(path), config, name, { build: values.build, out: values.out, say: text => console.log(`  ${text}`) });
+    // On GitHub and in scripts nobody is there to look at it.
+    if (process.env.CI || !process.stdout.isTTY) return;
+    const { url } = await serveDemo(folder, base);
+    return console.log(`\nTry it at ${url}\nPress Ctrl+C to stop. To put it online, upload that folder to any host for static sites.\nIf you do not want it in git, add ${values.out} to .gitignore.`);
+  }
+  if (command === "mp4") {
+    const films = config.shots.filter(shot => shot.steps).map(({ name }) => name), name = positionals[1] ?? (films.length === 1 ? films[0] : undefined);
+    if (!name) throw new ConfigError(films.length ? `Which film? For example: torinao mp4 ${films[0]}\nThere are: ${films.join(", ")}` : "shots.yml has no film yet. Record one with: torinao record demo");
+    return await makeMp4(config, dirname(path), name, text => console.log(`  ${text}`));
+  }
   // After recording, only the new film is made.
   if (command === "record") config.shots = config.shots.filter(shot => shot.name === positionals[1]);
   const results = await run(config, dirname(path), {

@@ -66,7 +66,7 @@ test("a pull request that changes nothing gets no comment", async () => {
   await go([entry("home-light.png", "same", 0)], {}, { pull: 5 });
   assert.equal(hub.comments.length, 0); assert.ok(!hub.refs.has(PREVIEWS));
 });
-test("a report that lies is refused before anything is written", async () => {
+test("a report that lies is refused before anything is written", { skip: process.platform === "win32" && "links need extra rights there" }, async () => {
   const bad = async (entries, pictures, message) => { await rm(join(folder, "r"), { recursive: true, force: true }); await saveReport(join(folder, "r"), { takenOn, moved: false, entries }, new Map(Object.entries(pictures))); await assert.rejects(publish({ github, server: "", sha: hub.refs.get("main"), report: join(folder, "r"), configPath: "shots.yml", branch: "main" }), message); };
   await bad([entry("../../src/app.js")], {}, /not in shots.yml/);
   await bad([entry("evil.png")], { "evil.png": png("") }, /not in shots.yml/);

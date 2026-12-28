@@ -16,7 +16,7 @@ before(async () => {
 });
 after(() => rm(root, { recursive: true, force: true }));
 const config = (box = "#c33", shots = "  - name: home\n    themes: [light, dark]") =>
-  parseConfig(`start: PORT=${port} BOX='${box}' node ${app}\nurl: http://localhost:${port}\nscale: 1\nviewport: 700x600\nshots:\n${shots}`);
+  parseConfig(`start: node ${app} ${port} "${box}"\nurl: http://localhost:${port}\nscale: 1\nviewport: 700x600\nshots:\n${shots}`);
 
 test("a restless page gives byte-identical pictures", async () => {
   const first = await run(config(), root);

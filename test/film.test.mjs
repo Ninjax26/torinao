@@ -16,7 +16,7 @@ before(async () => {
   port = await new Promise(resolve => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 });
 after(() => rm(root, { recursive: true, force: true }));
-const config = (extra = "", name = "Ada", steps = "") => parseConfig(`start: PORT=${port} node ${app}
+const config = (extra = "", name = "Ada", steps = "") => parseConfig(`start: node ${app} ${port}
 url: http://localhost:${port}
 viewport: 800x500
 redact: [".email"]
@@ -43,6 +43,11 @@ for (const format of ["gif", "webp"]) test(`a ${format} film is the same every t
 test("a step that cannot be done says which one", async () => {
   await assert.rejects(run(config("", "", "      - click: Find refund\n      - click: Launch rocket"), root), /Shot "refund".*step 2 \(click: Launch rocket\): could not find/);
 });
+test("a button that moved into a menu is told apart from one that is gone", async () => {
+  const menu = steps => config("    page: /menu\n", "", steps);
+  await assert.rejects(run(menu("      - click: Export"), root), /step 1 \(click: Export\): "Export" is there, but hidden\. If it is inside a menu, add a step before/);
+  const [first] = await run(menu("      - click: Actions\n      - click: Export\n      - wait: Saved"), root); assert.ok(first.steady);
+});
 for (const target of ["Open in a tab", "Pop up"]) test(`a page that opens in a new tab is filmed: ${target}`, async () => {
   const settings = config("    page: /tabs\n", "", `      - click: ${target}\n      - wait: All done`), [first] = await run(settings, root); assert.ok(first.steady);
   const [again] = await run(settings, root); assert.deepEqual([again.changed, again.share], [false, 0]);
@@ -55,7 +60,7 @@ test("colours, dates and sliders are set without the browser's own picker", asyn
 });
 test("something that appears after a fade is there when the picture is taken", async () => {
   const { chromium } = await import("playwright"), { openStage } = await import("../dist/stage.js"), { variants } = await import("../dist/config.js"), { startApp } = await import("../dist/server.js");
-  const settings = parseConfig(`url: http://localhost:${port}\nshots:\n  - name: fade\n    page: /fade`), running = await startApp(`PORT=${port} node ${app}`, settings.url);
+  const settings = parseConfig(`url: http://localhost:${port}\nshots:\n  - name: fade\n    page: /fade`), running = await startApp(`node ${app} ${port}`, settings.url);
   let browser;
   try {
     // Inside the try, so the app is stopped, and the tests can end, when no browser starts.

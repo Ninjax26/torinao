@@ -63,11 +63,11 @@ export async function recordShot(root: string, path: string, name: string, { fro
   if (!result) throw new ConfigError("Nothing was recorded, because the window was closed first.");
   if (!result.steps.length) throw new ConfigError("Nothing was recorded, because nothing was clicked or typed.");
 
-  const { saved, steps, page } = result, uses = saved.answers.length > 0 || saved.local.length + saved.session.length + saved.cookies.length > 0;
+  const { saved, steps, page } = result, uses = saved.answers.length > 0 || Boolean(saved.sockets) || saved.local.length + saved.session.length + saved.cookies.length > 0;
   const file = `.torinao/${name}.json`;
   if (uses) { await mkdir(join(root, ".torinao"), { recursive: true }); await writeFile(join(root, file), result.file); }
   const document = parseDocument(source);
-  document.addIn(["shots"], document.createNode({ name, page, format: "webp", ...(uses ? { answers: file } : {}), steps: steps.map(asYaml) }));
+  document.addIn(["shots"], document.createNode({ name, page, format: "webp", ...(uses ? { answers: file } : {}), ...(session!.serverLogin && config.login ? { login: true } : {}), steps: steps.map(asYaml) }));
   await writeFile(path, document.toString({ lineWidth: 0 }));
 
   say(`Added "${name}" with ${steps.length} ${steps.length === 1 ? "step" : "steps"} to shots.yml. You can edit them there.`);
@@ -79,5 +79,7 @@ export async function recordShot(root: string, path: string, name: string, { fro
     say("Look through that file before you commit it. Emails were replaced, but names and other text are what you saw on screen.");
   }
   for (const step of steps) if (step.kind === "upload" && !existsSync(join(root, step.file))) say(`Put ${step.file} next to shots.yml, or change its path there, so the upload can be filmed.`);
+  if (saved.sockets) say(`Saved ${saved.sockets.reduce((sum, { messages }) => sum + messages.length, 0)} messages of ${saved.sockets.length} live ${saved.sockets.length === 1 ? "connection" : "connections"} as well.`);
+  if (session!.serverLogin && !config.login) say("Your app keeps a cookie that only its server can read, and it was left out. If the film shows a login page, tell torinao how to sign in with a test account: https://github.com/Ninjax26/torinao#pages-behind-a-server-login");
   for (const note of session!.notes) say(`Note: ${note}`);
 }

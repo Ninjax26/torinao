@@ -1,7 +1,8 @@
-import type { BrowserContext, Page, Response } from "playwright";
+import type { BrowserContext, Page, Request, Response, WebSocket } from "playwright";
 import { ABOUT, askOf, isAnswer, type Answer, type Saved } from "./answers.js";
 import { Cleaner } from "./clean.js";
 import type { Step } from "./config.js";
+import type { Message, Socket } from "./sockets.js";
 
 type Heard = { at: number } & ({ kind: "click"; target: string } | { kind: "type"; target: string; text: string } | { kind: "press"; key: string } | { kind: "choose"; target: string; option: string } | { kind: "upload"; target: string; file: string } | { kind: "scroll"; target: string });
 const MOST = 8 * 1024 * 1024;
@@ -16,7 +17,12 @@ export class Session {
   // Copies of answers that arrive bit by bit, oldest first. See watch().
   private streams = new Map<string, string[]>();
   private order = 0;
-  private path = "/"; private kept!: Omit<Saved, "about" | "answers">;
+  // Live connections. after is what the app had asked its server to do by the time a message came.
+  private sockets: { url: string; messages: (Omit<Message, "after"> & { after?: Request })[]; closed?: true; left?: true }[] = [];
+  private lastWrite: Request | undefined; private saved = new Map<Request, Answer>(); private pages = 0; private heavy = 0;
+  // The login may be in a cookie that only the server can read, which cannot be saved.
+  serverLogin = false;
+  private path = "/"; private kept!: Omit<Saved, "about" | "answers" | "sockets">;
   readonly notes = new Set<string>();
   private finish!: () => void;
   // Settles when the person presses stop or closes the window.
@@ -31,7 +37,9 @@ export class Session {
     await context.exposeBinding("__torinao", async (_, message: { kind: string } & Record<string, string>) => session.message(message));
     await context.addInitScript(watch);
     context.on("response", response => { if (session.state === "recording") session.keep(response); });
-    page.on("websocket", socket => { if (session.state === "recording" && new URL(socket.url()).host !== app.host) session.notes.add(`The app uses a live connection (${new URL(socket.url()).host}), which cannot be saved yet.`); });
+    context.on("request", request => { if (session.state === "recording" && !/^(GET|HEAD|OPTIONS)$/.test(request.method()) && isAnswer(request, app.origin)) session.lastWrite = request; });
+    page.on("domcontentloaded", () => { session.pages++; });
+    page.on("websocket", socket => { if (session.state === "recording") session.listen(socket); });
     page.on("close", () => session.stop());
     return session;
   }
@@ -39,6 +47,8 @@ export class Session {
   private async message(message: { kind: string } & Record<string, string>): Promise<string> {
     if (message.kind === "state") return this.state;
     if (message.kind === "stop") this.stop();
+    // The app closed the connection by itself, and will do so again.
+    else if (message.kind === "left") { const socket = this.sockets.find(({ url, left, closed }) => url === message.of && !left && !closed); if (socket) socket.left = true; }
     else if (message.kind === "stream") this.streams.set(message.of, [...this.streams.get(message.of) ?? [], message.body]);
     else if (this.state === "recording") this.hear({ ...message, at: Date.now() } as unknown as Heard);
     return this.state;
@@ -59,17 +69,48 @@ export class Session {
       const name = cookie.name.replace(/\.\d+$/, ""); whole.set(name, (whole.get(name) ?? "") + cookie.value);
     }
     // Cookies only the server can read are its login, so they are left out.
-    for (const cookie of cookies) if (cookie.httpOnly) this.cleaner.secret(cookie.value);
+    for (const cookie of cookies) if (cookie.httpOnly) { this.cleaner.secret(cookie.value); if (!/^(__cf|_cf|cf_)/.test(cookie.name)) this.serverLogin = true; }
     this.kept = {
       date: new Date().toISOString(), local: (own?.localStorage ?? []).map(clean), session: session.map(clean),
       cookies: [...whole].map(([name, value]) => clean({ name, value })),
       ...(databases.length ? { databases } : {}),
     };
     this.state = "recording";
+    // The page that is about to go may still have opened connections.
+    this.page.once("framenavigated", () => { this.sockets = []; });
     // Loading the page again makes sure that everything it needs at the start is saved too.
     await this.page.reload({ waitUntil: "load" }).catch(() => {});
   }
   stop() { this.state = "done"; this.finish(); }
+
+  private listen(socket: WebSocket) {
+    const kept: Session["sockets"][number] = { url: socket.url(), messages: [] }, page = this.pages; let last = Date.now(); this.sockets.push(kept);
+    const add = (from: Message["from"]) => ({ payload }: { payload: string | Buffer }) => {
+      if (this.state !== "recording") return;
+      if ((this.heavy += payload.length) > MOST) { this.notes.add("The live connections said more than 8 MB, so the rest was not saved."); return; }
+      const now = Date.now(), ms = now - last; last = now;
+      // What an app sends in its own binary format cannot be cleaned, and may hold its login.
+      kept.messages.push({ from, text: typeof payload === "string" ? payload : from === "app" ? "" : payload.toString("base64"), ...(typeof payload === "string" ? {} : { binary: true as const }), ...(from === "server" ? { ms, ...(this.lastWrite ? { after: this.lastWrite } : {}) } : {}) });
+    };
+    socket.on("framesent", add("app")); socket.on("framereceived", add("server"));
+    // Going to another page closes it as well, and that means nothing.
+    socket.on("close", () => setTimeout(() => { if (this.state === "recording" && page === this.pages && !kept.left) kept.closed = true; }, 300));
+  }
+  private talk(): Socket[] {
+    // Dev servers use one to say that the code has changed.
+    const dev = ({ url, messages }: Session["sockets"][number]) => /\/_next\/|webpack-hmr|\/__vite|sockjs-node/.test(url) || /^\{"type":"(connected|hot|hash|liveReload|static-changed|overlay|reconnect)"/.test(messages.find(({ from }) => from === "server")?.text ?? "");
+    const list = this.answers.map(({ answer }) => answer), sockets = this.sockets.filter(socket => socket.messages.length && !dev(socket)).map(({ url, messages, closed }): Socket => ({
+      url: this.cleaner.request(url), ...(closed ? { closed } : {}),
+      messages: messages.flatMap(({ after, text, ...message }): Message[] => {
+        const at = after ? list.indexOf(this.saved.get(after)!) : -1;
+        // What cannot be cleaned is not saved.
+        try { return [{ ...message, text: message.binary ? text : this.cleaner.message(text), ...(at < 0 ? {} : { after: at }) }]; } catch { this.notes.add("A live message could not be checked for secrets, so it was not saved."); return []; }
+      }),
+    }));
+    const binary = sockets.flatMap(({ messages }) => messages).filter(({ binary, from }) => binary && from === "server").length;
+    if (binary) this.notes.add(`${binary} live messages were not text. They were saved as they are, so nothing could be taken out of them.`);
+    return sockets;
+  }
 
   private keep(response: Response) {
     const request = response.request();
@@ -77,7 +118,7 @@ export class Session {
     const order = this.order++;
     for (const [name, value] of Object.entries(request.headers())) if (/^authorization$|api-?key|token/i.test(name)) this.cleaner.secret(value.replace(/^\w+ /, ""));
     const where = `${request.method()} ${new URL(request.url()).pathname}`;
-    const job = (async () => {
+    const work = (async () => {
       const type = response.headers()["content-type"] ?? "";
       if (/javascript|text\/css|text\/x-component|font\//.test(type)) return;
       const data = [204, 205, 304].includes(response.status()) || response.status() >= 300 && response.status() < 400 ? Buffer.alloc(0) : await response.body().catch(() => this.stream(`${request.method()} ${request.url()}`));
@@ -86,8 +127,10 @@ export class Session {
       if (data.length > MOST) { this.notes.add(`${where} is larger than 8 MB, so it was not saved.`); return; }
       const readable = /json|text|xml|x-ndjson|event-stream|urlencoded/.test(type) || !type;
       const ask = askOf(request, this.cleaner);
-      this.answers.push({ order, answer: { method: request.method(), url: this.cleaner.request(request.url()), ...(ask === undefined ? {} : { ask }), status: response.status(), type, body: readable ? this.cleaner.json(data.toString("utf8")) : data.toString("base64"), ...(readable ? {} : { binary: true as const }) } });
+      const answer: Answer = { method: request.method(), url: this.cleaner.request(request.url()), ...(ask === undefined ? {} : { ask }), status: response.status(), type, body: readable ? this.cleaner.json(data.toString("utf8")) : data.toString("base64"), ...(readable ? {} : { binary: true as const }) };
+      this.answers.push({ order, answer }); this.saved.set(request, answer);
     })();
+    const job = work.catch(() => { this.notes.add(`${where} could not be checked for secrets, so it was not saved.`); });
     this.work.set(job, where); void job.finally(() => this.work.delete(job));
   }
   // Apps often hang up when the last word has arrived, and the browser then forgets the answer. Our copy still has it.
@@ -117,7 +160,7 @@ export class Session {
       if (item.kind === "scroll") return (next?.at ?? ended + 9999) - item.at > 1500 ? [{ kind: "scroll", target }] : [];
       if (item.kind === "type") return item.text.trim() ? [{ kind: "type", target, text: clean(item.text.trimEnd()) }] : [];
       if (item.kind === "choose") return [{ kind: "choose", target, option: clean(item.option) }];
-      if (item.kind === "upload") return [{ kind: "upload", target, file: item.file }];
+      if (item.kind === "upload") return [{ kind: "upload", target, file: item.file.replace(/^.*[\\/]/s, "") }]; // Only a name: the page must not choose a file from elsewhere.
       return [{ kind: "click", target }];
     });
   }
@@ -126,7 +169,8 @@ export class Session {
     if (!this.kept) return null;
     await Promise.race([Promise.all(this.work.keys()), new Promise(resolve => setTimeout(resolve, 5000))]);
     for (const where of this.work.values()) this.notes.add(`${where} was still loading when you stopped, so it was not saved.`);
-    const saved: Saved = { about: ABOUT, ...this.kept, answers: this.answers.sort((a, b) => a.order - b.order).map(({ answer }) => answer) };
+    this.answers.sort((a, b) => a.order - b.order);
+    const sockets = this.talk(), saved: Saved = { about: ABOUT, ...this.kept, answers: this.answers.map(({ answer }) => answer), ...(sockets.length ? { sockets } : {}) };
     return { page: new URL(this.cleaner.url(this.app + this.path)).href.slice(this.app.length), steps: this.steps(), saved, file: this.cleaner.sweep(JSON.stringify(saved, null, 1)) + "\n" };
   }
 }
@@ -146,6 +190,8 @@ function watch() {
     } catch { /* The app gets its answer either way. */ }
     return response;
   };
+  const close = WebSocket.prototype.close;
+  WebSocket.prototype.close = function (...reason) { void send({ kind: "left", of: this.url }); return close.apply(this, reason); };
   const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
   const ACTS = "button,a[href],input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[contenteditable=true],[contenteditable='']";
   const visible = (el: Element) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== "hidden"; };

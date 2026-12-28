@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -9,6 +9,7 @@ import { Book } from "../dist/answers.js";
 import { Cleaner, isCode, REMOVED } from "../dist/clean.js";
 import { chromium } from "playwright";
 import { parseConfig, variants } from "../dist/config.js";
+import { makeDemo, serveDemo } from "../dist/demo.js";
 import { recordShot } from "../dist/record-command.js";
 import { run } from "../dist/run.js";
 import { openStage } from "../dist/stage.js";
@@ -69,6 +70,20 @@ test("someone signs in and uses the app, and only the part after Start is kept",
   assert.ok(!file.includes(Buffer.from("ada@lovelace").toString("base64url").slice(2, 12)));
   assert.equal(JSON.parse(file).local[0].name, "session"); assert.match(file, /CS101/); assert.match(file, /engines\.pdf/);
   assert.ok(said.some(text => /Look through that file/.test(text)));
+});
+test("the same recording makes a live demo of the app, for people without an account", async () => {
+  const { root, app, path } = await recorded(), calls = app.calls.length;
+  await mkdir(join(root, "dist"), { recursive: true }); await writeFile(join(root, "dist/index.html"), await (await fetch(app.url + "/app")).text());
+  const { folder, base } = await makeDemo(root, parseConfig(await readFile(path, "utf8")), "workspace", { out: "demo-site", say: () => {} }), demo = await serveDemo(folder, base), browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); await page.goto(demo.url);
+    await page.getByText("Signed in as person1@example.com").waitFor(); await page.getByText("engines.pdf CS101 ready").waitFor();
+    await page.getByLabel("Mode").selectOption("Careful"); await page.getByPlaceholder("Ask a question").fill("What is steam?"); await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByText("Try: “What is an engine? (Careful)”").waitFor();
+    await page.getByPlaceholder("Ask a question").fill("What is an engine?"); await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByText("You asked: What is an engine? (Careful) Answer: 42").waitFor(); await page.getByText("Status: done").waitFor();
+  } finally { await browser.close(); demo.close(); }
+  assert.equal(app.calls.length, calls, "the real server was not asked");
 });
 test("it is filmed again without the server or the login, and stays the same", async () => {
   const { root, app, path } = await recorded();

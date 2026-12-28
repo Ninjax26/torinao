@@ -1,5 +1,5 @@
 # Torinao films its own demo. The app is in demo/app.mjs, and DESIGN=1 shows it before its redesign.
-start: PORT=4555 node demo/app.mjs
+start: node demo/app.mjs 4555
 url: http://localhost:4555
 viewport: 960x600
 shots:

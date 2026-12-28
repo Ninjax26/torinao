@@ -20,7 +20,7 @@ test("the address is read from what dev servers print", () => {
   assert.equal(printedUrl("see https://example.com:80"), null);
 });
 test("one command sets up a project, and never touches what is there", async () => {
-  await writeFile(join(root, "app.mjs"), (await readFile(app, "utf8")).replace(".listen(Number(process.env.PORT))", ".listen(0, function () { console.log(`ready on http://localhost:${this.address().port}`); })"));
+  await writeFile(join(root, "app.mjs"), (await readFile(app, "utf8")).replace(".listen(Number(process.argv[2]))", ".listen(0, function () { console.log(`ready on http://localhost:${this.address().port}`); })"));
   await writeFile(join(root, "package.json"), JSON.stringify({ name: "desk", scripts: { dev: "node app.mjs", build: "exit 1" } }));
   await writeFile(join(root, "README.md"), "# Desk\n\nHelps people.\n\n## Use\n");
   execFileSync("git", ["init", "-qb", "trunk"], { cwd: root });
@@ -45,7 +45,7 @@ test("the server behind the shell gets time to clean up", async () => {
   const running = await startApp(`node ${server}; true`, null); await running.stop();
   assert.equal(await readFile(mark, "utf8"), "yes");
 });
-for (const name of ["SIGINT", "SIGHUP"]) test(`the app does not stay behind when torinao gets ${name}`, async () => {
+for (const name of ["SIGINT", "SIGHUP"]) test(`the app does not stay behind when torinao gets ${name}`, { skip: process.platform === "win32" && "Windows has no such signals" }, async () => {
   const server = join(root, "stay.mjs");
   await writeFile(server, `import{createServer}from"node:http";createServer((q,r)=>r.end()).listen(0,function(){console.log("http://localhost:"+this.address().port)});setTimeout(()=>process.exit(),20000)`);
   const child = spawn(process.execPath, ["--input-type=module", "-e", `const { startApp } = await import(${JSON.stringify(new URL("../dist/server.js", import.meta.url).href)}); console.log((await startApp(${JSON.stringify(`node ${server}`)}, null)).url); setInterval(() => {}, 1000);`]);

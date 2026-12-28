@@ -15,7 +15,7 @@ runs:
       working-directory: ${{ github.action_path }}/..
       env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
       run: |
-        npm ci --no-audit --no-fund
+        npm ci --ignore-scripts --no-audit --no-fund
         npm run build
     - uses: actions/download-artifact@v8
       with:
