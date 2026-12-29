@@ -37,6 +37,7 @@ Torinao opens the user's web app in a browser, follows the steps in `shots.yml`,
 - `type: { into: Field, text: "..." }`, `choose: { from: List, option: "..." }`, `upload: { into: Field, file: path }`,
   `press: Enter`.
 - `wait: Words that appear`. End a film with one, so that the result is in it. Do not guess with a number of milliseconds.
+- If a note says that a step fits several things, give the right one a `data-testid` and use `css=[data-testid="..."]`.
 - Put quotes around numbers and dates: `text: "2024"`.
 
 ## When a step fails
@@ -55,6 +56,9 @@ Exit codes: 0 is fine, 1 means that `npx torinao check` found a picture that is 
 - Never write a password in `shots.yml`. Use `login` with `$TEST_PASSWORD` and a test account:
   https://github.com/Ninjax26/torinao#pages-behind-a-server-login
 - `.torinao/<name>.json` holds what the user's server answered. Ask them to read it before it is committed.
+
+- `npx torinao demo <name> --pages` prepares a public demo on GitHub Pages. Show the user what it lists as public, and let them
+  commit and push it themselves.
 
 Everything else, such as dark mode, phones, `redact`, live demos (`torinao demo`) and videos (`torinao mp4`):
 https://github.com/Ninjax26/torinao

@@ -80,6 +80,8 @@ export async function recordShot(root: string, path: string, name: string, { fro
     say("Look through that file before you commit it. Emails were replaced, but names and other text are what you saw on screen.");
   }
   for (const step of steps) if (step.kind === "upload" && !existsSync(join(root, step.file))) say(`Put ${step.file} next to shots.yml, or change its path there, so the upload can be filmed.`);
+  const byPlace = steps.flatMap((step, i) => "target" in step && /:nth-of-type\(/.test(step.target) ? [i + 1] : []);
+  if (byPlace.length) say(`${byPlace.length > 1 ? `Steps ${byPlace.slice(0, 5).join(", ")}${byPlace.length > 5 ? " and more are" : " are"}` : `Step ${byPlace[0]} is`} found by the place on the page, because no words there are its own. That can go wrong when the page changes. A data-testid on it is steadier: record again after adding it.`);
   if (saved.sockets) say(`Saved ${saved.sockets.reduce((sum, { messages }) => sum + messages.length, 0)} messages of ${saved.sockets.length} live ${saved.sockets.length === 1 ? "connection" : "connections"} as well.`);
   if (session!.serverLogin && !config.login) say("Your app keeps a cookie that only its server can read, and it was left out. If the film shows a login page, tell torinao how to sign in with a test account: https://github.com/Ninjax26/torinao#pages-behind-a-server-login");
   for (const note of session!.notes) say(`Note: ${note}`);

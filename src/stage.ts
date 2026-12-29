@@ -1,6 +1,7 @@
 import type { Browser, Page, Request } from "playwright";
 import { resolve } from "node:path";
 import { loadAnswers, replay } from "./answers.js";
+import { sayYes } from "./browser.js";
 import type { SignedIn } from "./login.js";
 import { fakeSockets, matcher } from "./sockets.js";
 import type { Config, Shot, Variant } from "./config.js";
@@ -63,6 +64,7 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
       await context.addInitScript(`{ const asked = (${fakeSockets})(JSON.parse(${JSON.stringify(JSON.stringify(saved.sockets ?? []))}), (${matcher})(() => ""), { after: -1, pace: false, own: true, missing: path => __torinaoMissing("live connection " + path) }); Object.defineProperty(window, "__torinaoAsked", { value: asked }); }`);
     }
     const page = await context.newPage();
+    page.on("dialog", sayYes);
 
     // Playwright's networkidle fires once per page load. Moving the clock can start more
     // requests after that, including data that loads after a delay, so they are counted here.

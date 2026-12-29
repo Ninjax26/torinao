@@ -2,7 +2,7 @@ import type { Saved } from "./answers.js";
 import type { fakeSockets, matcher } from "./sockets.js";
 
 // file: the answer is a file next to the page. Its body is empty here.
-export type DemoData = Omit<Saved, "about" | "answers" | "databases"> & { databases?: Database[] } & { answers: (Saved["answers"][number] & { file?: string })[]; settings: [string, string][]; page: string; built: string[] };
+export type DemoData = Omit<Saved, "about" | "answers" | "databases"> & { databases?: Database[] } & { answers: (Saved["answers"][number] & { file?: string })[]; settings: [string, string][]; page: string; built: string[]; link?: { href: string; text: string }; credit: boolean };
 
 type Path = { keyPath?: string; keyPathArray?: string[] };
 // The browser's database, as Playwright writes it down.
@@ -175,15 +175,16 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     sheet.replaceSync(`:host{all:initial;font:13px/1.45 system-ui,sans-serif}[hidden]{display:none!important}
       p,div{position:fixed;z-index:2147483647;background:#17181b;color:#f4f4f2;box-shadow:0 2px 12px #0004}
       p{top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(420px,calc(100vw - 48px));box-sizing:border-box;margin:0;padding:10px 14px;border-radius:8px}
-      div{left:50%;bottom:0;transform:translateX(-50%);display:inline-flex;align-items:center;gap:2px;padding:2px 3px;border-radius:6px 6px 0 0;font-size:11px;white-space:nowrap}
-      button{all:unset;cursor:pointer;padding:1px 7px;border-radius:4px}button:hover,button:focus-visible{background:#fff2}`);
+      div{left:50%;bottom:0;transform:translateX(-50%);display:inline-flex;align-items:center;gap:2px;padding:2px 3px;border-radius:6px 6px 0 0;font-size:11px;white-space:nowrap;width:max-content;max-width:calc(100vw - 12px);box-sizing:border-box;flex-wrap:wrap;justify-content:center}
+      button,a{all:unset;cursor:pointer;padding:1px 7px;border-radius:4px}a{text-decoration:underline;text-underline-offset:2px}button:hover,button:focus-visible,a:hover,a:focus-visible{background:#fff2}`);
     box.adoptedStyleSheets = [sheet];
     const line = document.createElement("p"), pill = document.createElement("div"), button = (text: string, act: () => void) => { const made = document.createElement("button"); made.textContent = text; made.onclick = act; return made; };
     line.hidden = true; line.setAttribute("role", "status");
     // It says what this is, then makes itself small, because it lies on top of the app.
-    const more = [button("Start over", () => { try { real?.removeItem(KEEP); } catch { /* nothing was kept */ } location.assign(home.href); }), button("Hide", () => { pill.hidden = true; })];
+    const to = (text: string, href: string) => { const made = document.createElement("a"); made.textContent = text; made.href = href; made.target = "_blank"; made.rel = "noopener"; return made; };
+    const more: HTMLElement[] = [button("Start over", () => { try { real?.removeItem(KEEP); } catch { /* nothing was kept */ } location.assign(home.href); }), ...(data.credit ? [to("Made with Torinao", "https://github.com/Ninjax26/torinao")] : []), button("Hide", () => { pill.hidden = true; })];
     const name = button("", () => open(more[0].hidden)), open = (yes: boolean) => { name.textContent = yes ? "Demo with recorded data" : "Demo"; name.setAttribute("aria-expanded", String(yes)); for (const item of more) item.hidden = !yes; };
-    pill.append(name, ...more); box.append(line, pill);
+    pill.append(name, ...(data.link ? [to(data.link.text, data.link.href)] : []), ...more); box.append(line, pill);
     // Beside the page rather than in it, because some apps draw the whole page anew.
     document.documentElement.append(host);
     open(first); if (first) setTimeout(() => { if (!pill.matches(":hover, :focus-within")) open(false); }, 7000);

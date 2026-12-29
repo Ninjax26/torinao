@@ -1,4 +1,5 @@
 import type { Browser, Page } from "playwright";
+import { sayYes } from "./browser.js";
 import { ConfigError, type Config, type Step } from "./config.js";
 import { explain, find, NotFound } from "./record.js";
 
@@ -29,6 +30,7 @@ export async function signIn(browser: Browser, config: Config): Promise<SignedIn
   const { page: path, steps } = config.login!, ready = fillIn(steps), context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   try {
     const page = await context.newPage();
+    page.on("dialog", sayYes);
     await page.goto(new URL(path, config.url).href, { waitUntil: "load", timeout: 45_000 });
     for (const [i, step] of ready.entries()) {
       try {

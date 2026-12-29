@@ -41,6 +41,15 @@ export class Session {
     page.on("domcontentloaded", () => { session.pages++; });
     page.on("websocket", socket => { if (session.state === "recording") session.listen(socket); });
     page.on("close", () => session.stop());
+    // Listening leaves the browser's own questions, such as "Are you sure?", to the person. Without it, Playwright answers no at once.
+    let asked = ""; page.on("dialog", dialog => { asked = dialog.type(); });
+    const devtools = await context.newCDPSession(page);
+    devtools.on("Page.javascriptDialogClosed", ({ result, userInput }) => {
+      if (session.state !== "recording") return;
+      if (asked === "prompt" && result && userInput) session.notes.add("You typed something into a question of the browser itself. The film gives the answer that the app suggests there.");
+      if ((asked === "confirm" || asked === "prompt") && !result) session.notes.add("You pressed Cancel in a question of the browser itself. The film presses OK there, so take that step out if it goes wrong.");
+    });
+    await devtools.send("Page.enable");
     return session;
   }
 

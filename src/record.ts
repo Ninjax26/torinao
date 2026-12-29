@@ -14,7 +14,8 @@ export type Move =
 
 const SELECTOR = /^([.#[]|css=)/;
 const FIELDS = "input:not([type=button],[type=submit],[type=hidden]),textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=searchbox]";
-const describe = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
+export const isSelector = (target: string) => SELECTOR.test(target);
+export const nameOf = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
 
 export class NotFound extends Error { constructor(readonly target: string, readonly field: boolean) { super(`could not find "${target}" on the page.`); } }
 // Adds what the page has instead, so that a renamed button is quick to put right. With redact, names that are covered in
@@ -25,24 +26,45 @@ export async function explain(page: Page, error: Error, covered = false): Promis
   return error.message + onThePage(error.target, outline, error.field);
 }
 
-// Finds what the step names: a CSS selector if it starts like one, otherwise words on the page.
-export async function find(page: Page, target: string, field = false): Promise<Locator> {
-  const tries = SELECTOR.test(target) ? [page.locator(target)] : field
-    ? [true, false].flatMap(exact => [page.getByLabel(target, { exact }), page.getByPlaceholder(target, { exact }), page.getByRole("textbox", { name: target, exact }), page.getByRole("combobox", { name: target, exact })]).map(item => item.and(page.locator(FIELDS)))
-    : [...(["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const).flatMap(role => [page.getByRole(role, { name: target, exact: true }), page.getByRole(role, { name: target })]), page.getByLabel(target), page.getByText(target),
-      // Two pieces side by side look like "Compare 1/3", but the page may hold them as "Compare1/3".
-      page.getByText(new RegExp(target.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*"), "i"))];
-  for (const locator of tries) {
-    const all = await locator.all();
-    for (const item of all) if (await item.isVisible()) return item;
+const ROLES = ["button", "link", "tab", "menuitem", "checkbox", "radio", "switch"] as const;
+const visible = async (locator: Locator) => { const seen: Locator[] = []; for (const item of await locator.all()) if (await item.isVisible()) seen.push(item); return seen; };
+
+// Finds what the step names: a CSS selector if it starts like one, otherwise words on the page. fits is how many things
+// that could be, because the first of them may not be the one that was meant.
+export async function pick(page: Page, target: string, field = false): Promise<{ item: Locator; fits: number }> {
+  const whole = [true, false].map(exact => field
+    ? [page.getByLabel(target, { exact }), page.getByPlaceholder(target, { exact }), page.getByRole("textbox", { name: target, exact }), page.getByRole("combobox", { name: target, exact })].map(item => item.and(page.locator(FIELDS)))
+    : ROLES.map(role => page.getByRole(role, { name: target, exact })));
+  // Things with exactly this name come before all that only contain it, whatever kind of thing they are.
+  const tiers = SELECTOR.test(target) ? [[page.locator(target)]] : field ? whole : [...whole, [page.getByLabel(target)], [page.getByText(target)],
+    // Two pieces side by side look like "Compare 1/3", but the page may hold them as "Compare1/3".
+    [page.getByText(new RegExp(target.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*"), "i"))]];
+  for (const tier of tiers) for (const locator of tier) {
+    const [item] = await visible(locator);
+    if (!item) continue;
+    // One thing can match in more than one way, or as a button inside a link, and is counted once.
+    const all = await Promise.all((await visible(tier.reduce((all, next) => all.or(next)))).map(match => match.elementHandle({ timeout: 1000 }).catch(() => null)));
+    return { item, fits: await page.evaluate(all => all.filter(one => one && !all.some(other => other && other !== one && other.contains(one))).length, all) };
   }
   if (!SELECTOR.test(target) && await page.getByText(target, { exact: true }).count()) throw new Error(`"${target}" is there, but hidden. If it is inside a menu, add a step before this one that opens the menu.`);
   throw new NotFound(target, field);
 }
+export const find = async (page: Page, target: string, field = false): Promise<Locator> => (await pick(page, target, field)).item;
 
-export async function record(stage: Stage, shot: Shot, { size }: Variant): Promise<{ scenes: Buffer[]; moves: Move[]; steady: boolean }> {
+export class Unsure extends Error {}
+const SURE = 'give the right one a data-testid, and use that in shots.yml, such as css=[data-testid="export"].';
+// The same, for a step that does something. With strict, a name that fits more than one thing is a mistake. Otherwise it is worth a note.
+export async function meant(page: Page, target: string, field: boolean, strict: boolean, note: (text: string) => void): Promise<Locator> {
+  const { item, fits } = await pick(page, target, field);
+  if (fits > 1 && strict) throw new Unsure(`"${target}" fits ${fits} things on the page. To be sure, ${SURE}`);
+  if (fits > 1) note(`fits ${fits} things on the page, and the first was used. If that is the wrong one, ${SURE}`);
+  return item;
+}
+
+export async function record(stage: Stage, shot: Shot, { size }: Variant): Promise<{ scenes: Buffer[]; moves: Move[]; steady: boolean; unsure: string[] }> {
   const { page } = stage;
   const scenes: Buffer[] = [], moves: Move[] = [];
+  const unsure = new Set<string>();
   let steady = true, clock = 10_000;
 
   const scene = async () => {
@@ -94,19 +116,20 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
 
   moves.push({ kind: "hold", scene: await scene(), ms: 900 });
   for (const [index, step] of shot.steps!.entries()) {
+    const here = (target: string, field = false) => meant(page, target, field, shot.strict, text => unsure.add(`step ${index + 1} (${nameOf(step)}) ${text}`));
     try {
       await nextMoment();
       if (step.kind === "click") {
-        const item = await find(page, step.target);
+        const item = await here(step.target);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         await item.click({ timeout: 10_000 });
         await after(900);
       } else if (step.kind === "hover") {
-        await goTo(await find(page, step.target));
+        await goTo(await here(step.target));
         await after(900);
       } else if (step.kind === "type") {
-        const item = await find(page, step.target, true);
+        const item = await here(step.target, true);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         // The browser shows its own picker for these, so the value is set at once.
@@ -134,7 +157,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         }
         await after(500);
       } else if (step.kind === "choose") {
-        const item = await find(page, step.target, true);
+        const item = await here(step.target, true);
         await goTo(item);
         moves.push({ kind: "press", scene: scenes.length - 1 });
         await item.selectOption({ label: step.option }, { timeout: 5000 }).catch(() => { throw new Error(`there is no option "${step.option}".`); });
@@ -148,7 +171,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         await page.keyboard.press(step.key);
         await after(900);
       } else if (step.kind === "scroll") {
-        await reach(await find(page, step.target), true);
+        await reach(await here(step.target), true);
         await after(900);
       } else if (typeof step.for === "number") {
         await stage.settle(Math.min(step.for, 10_000));
@@ -165,8 +188,8 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         await nextMoment();
         await after(900);
       }
-    } catch (error) { throw new Error(`step ${index + 1} (${describe(step)}): ${await explain(page, error as Error, shot.redact.length > 0)}`); }
+    } catch (error) { throw new Error(`step ${index + 1} (${nameOf(step)}): ${await explain(page, error as Error, shot.redact.length > 0)}${[...unsure].slice(0, 3).map(item => ` Perhaps this is why: ${item}`).join("")}`); }
   }
   moves.push({ kind: "hold", scene: scenes.length - 1, ms: 1600 });
-  return { scenes, moves, steady };
+  return { scenes, moves, steady, unsure: [...unsure] };
 }
