@@ -43,6 +43,12 @@ for (const format of ["gif", "webp"]) test(`a ${format} film is the same every t
 test("a step that cannot be done says which one", async () => {
   await assert.rejects(run(config("", "", "      - click: Find refund\n      - click: Launch rocket"), root), /Shot "refund".*step 2 \(click: Launch rocket\): could not find/);
 });
+test("a renamed button is pointed out, unless parts of the page are covered", async () => {
+  const steps = "      - click: Find a refund\n";
+  const bare = parseConfig(`start: node ${app} ${port}\nurl: http://localhost:${port}\nviewport: 800x500\nshots:\n  - name: refund\n    steps:\n${steps}`);
+  await assert.rejects(run(bare, root), /could not find "Find a refund" on the page\. Did you mean "Find refund"/);
+  await assert.rejects(run(config("", "", steps), root), error => { assert.match(error.message, /could not find "Find a refund" on the page\.$/); return true; });
+});
 test("a button that moved into a menu is told apart from one that is gone", async () => {
   const menu = steps => config("    page: /menu\n", "", steps);
   await assert.rejects(run(menu("      - click: Export"), root), /step 1 \(click: Export\): "Export" is there, but hidden\. If it is inside a menu, add a step before/);
@@ -75,4 +81,24 @@ test("the camera stays inside the page and the cursor ends on its target", () =>
   assert.equal(frames[0].ms, 1000);
   assert.deepEqual(frames.at(-1).cursor, { x: 790, y: 5 });
   for (const { camera } of frames) { assert.ok(camera.x + 400 / camera.zoom <= 800.001); assert.ok(camera.y - 250 / camera.zoom >= -.001); }
+});
+
+test("a type step clears an input during the film and preserves whitespace", async () => {
+  const { chromium } = await import("playwright"), { openStage } = await import("../dist/stage.js"), { variants } = await import("../dist/config.js"), { startApp } = await import("../dist/server.js"), { record } = await import("../dist/record.js");
+  const settings = config("", "", '      - type: { into: Customer, text: " Ada " }\n      - type: { into: Customer, text: "" }');
+  const running = await startApp(settings.start, settings.url);
+  let browser;
+  try {
+    browser = await chromium.launch({ channel: process.env.TORINAO_CHANNEL || undefined });
+    const shot = settings.shots[0], variant = variants(shot)[0], stage = await openStage(browser, settings, shot, variant);
+    try {
+      const values = [];
+      await stage.page.getByRole("textbox", { name: "Customer" }).evaluate(el => { el.addEventListener("input", () => { (window.seenValues ??= []).push(el.value); }); });
+      await record(stage, shot, variant);
+      values.push(...await stage.page.evaluate(() => window.seenValues));
+      assert.ok(values.includes(" Ada "));
+      assert.equal(values.at(-1), "");
+      assert.equal(await stage.page.getByRole("textbox", { name: "Customer" }).inputValue(), "");
+    } finally { await stage.close(); }
+  } finally { await browser?.close(); await running.stop(); }
 });

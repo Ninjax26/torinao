@@ -11,8 +11,10 @@ export const INSTALL = `npx playwright@${createRequire(import.meta.url)(playwrig
 export const launch = (): Promise<Browser> => chromium.launch({ channel: process.env.TORINAO_CHANNEL || undefined });
 
 // Playwright keeps its browsers apart from the package, so the first run has to download one.
-export async function ensureBrowser(say: (text: string) => void) {
+// Pictures and films also work with only the part of it that has no window.
+export async function ensureBrowser(say: (text: string) => void, { window = false } = {}) {
   if (process.env.TORINAO_CHANNEL || existsSync(chromium.executablePath())) return;
+  if (!window && await launch().then(browser => browser.close().then(() => true), () => false)) return;
   say("Downloading the browser torinao uses. This happens once.");
   const cli = join(dirname(playwright), "cli.js");
   const code = await new Promise<number | null>(resolve => spawn(process.execPath, [cli, "install", "chromium"], { stdio: "inherit" }).on("close", resolve).on("error", () => resolve(1)));

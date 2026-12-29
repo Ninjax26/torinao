@@ -29,15 +29,18 @@ type Work = { github: GitHub; server: string; sha: string; config: Config; root:
 async function save({ github, sha, config, root, out, pictures, report }: Work, branch: string): Promise<string> {
   const newer = `${branch} has moved on. The next run will update the pictures.`;
   if (await github.head(branch) !== sha) return newer;
+  if (report.moved && report.failures.length) return `Nothing was saved, because ${report.failures.length} could not be taken. The old pictures were taken on another system, so all of them are replaced together.`;
+  const saved = await github.folder(out, sha), absent = new Set(report.failures.map(({ file }) => file).filter(file => !saved.has(file)));
   const items: TreeItem[] = [], add = async (path: string, data: Buffer) => { items.push({ path, mode: "100644", type: "blob", sha: await github.blob(data) }); };
   for (const [name, data] of pictures) await add(posix.join(out, name), data);
-  if (pictures.size && (report.moved || !(await github.folder(out, sha)).has(FILE))) await add(posix.join(out, FILE), Buffer.from(JSON.stringify(report.takenOn, null, 2) + "\n"));
+  if (pictures.size && (report.moved || !saved.has(FILE))) await add(posix.join(out, FILE), Buffer.from(JSON.stringify(report.takenOn, null, 2) + "\n"));
   if (config.readme) {
     const path = inside(posix.join(root, config.readme)), text = await github.text(path, sha);
-    const next = text === null ? null : fill(text, config, posix.relative(posix.dirname(path), out) || ".").text;
+    const next = text === null ? null : fill(text, config, posix.relative(posix.dirname(path), out) || ".", absent).text;
     if (next !== null && next !== text) await add(path, Buffer.from(next));
   }
-  if (!items.length) return "All pictures are up to date.";
+  const kept = report.failures.length ? ` ${report.failures.length} could not be taken and ${report.failures.length === 1 ? "was" : "were"} left alone.` : "";
+  if (!items.length) return kept ? `Nothing to save.${kept}` : "All pictures are up to date.";
   const count = pictures.size, message = count ? `Retake ${count} ${count === 1 ? "picture" : "pictures"}` : "Update pictures in the README";
   const commit = await github.commit(`${message}\n\nTaken by torinao at ${sha.slice(0, 7)}.`, await github.tree(items, await github.treeOf(sha)), [sha]);
   try { await github.move(branch, commit); } catch (error) {
@@ -45,14 +48,26 @@ async function save({ github, sha, config, root, out, pictures, report }: Work, 
     if (await github.head(branch) !== sha) return newer;
     throw new Error(`The pictures are ready, but ${branch} does not accept commits from GitHub Actions. Allow it in the branch's rules. (${error.message})`);
   }
-  return `${message} on ${branch}.`;
+  return `${message} on ${branch}.${kept}`;
 }
+
+// What went wrong comes from the job that runs the app, so it is shown as plain text and never as a link or a mention.
+// Signs are written as numbers for Markdown. GitHub looks for names and links once more after that, but not inside code.
+const shown = (text: string) => `<code>${text.replace(/[^\p{L}\p{N} ,"'-]/gu, sign => `&#${sign.codePointAt(0)};`)}</code>`;
+const failed = (failures: { file: string; message: string }[]) => {
+  const same = new Map<string, string[]>(); for (const { file, message } of failures) same.set(message, [...same.get(message) ?? [], file]);
+  return [`**${failures.length} ${failures.length === 1 ? "picture" : "pictures"} could not be taken:**`, "", ...[...same].map(([message, files]) => `- ${files.map(file => `<code>${file}</code>`).join(", ")}<br>${shown(message)}`), "", "Change that step in `shots.yml`, or the page. Until then, nothing is replaced."];
+};
 
 const percent = ({ reason, share }: Entry) => reason === "new" ? "new" : reason === "size" ? "changed" : share < .0001 ? "under 0.01%" : `${(share * 100).toFixed(share < .01 ? 2 : 1)}%`;
 
 // On a pull request: shows before and after in a comment. The pictures live on their own branch.
 async function preview({ github, server, sha, config, out, pictures, report }: Work, pull: number): Promise<string> {
   const changed = report.entries.filter(entry => entry.reason !== "same");
+  if (!changed.length && report.failures.length) {
+    await github.comment(pull, MARKER, ["**torinao**", "", ...failed(report.failures), "", `<sub>Taken at ${sha.slice(0, 7)}.</sub>`].join("\n"), "");
+    return `${report.failures.length} could not be taken. Said so in a comment on #${pull}.`;
+  }
   if (!changed.length) {
     await github.comment(pull, MARKER, null, "**torinao** · All pictures are up to date with this pull request.");
     return "No pictures change in this pull request.";
@@ -71,8 +86,9 @@ async function preview({ github, server, sha, config, out, pictures, report }: W
   }
   await savePreviews(github, pull, mine);
   await github.comment(pull, MARKER, [
-    `**torinao** · This pull request changes ${changed.length} of ${report.entries.length} ${report.entries.length === 1 ? "picture" : "pictures"}.`,
+    `**torinao** · This pull request changes ${changed.length} of ${report.entries.length + report.failures.length} ${report.entries.length + report.failures.length === 1 ? "picture" : "pictures"}.`,
     ...(report.moved ? ["", "> The current pictures were taken on another system, which draws text differently. Small changes here may not be real. They will all be retaken when this is merged."] : []),
+    ...(report.failures.length ? ["", ...failed(report.failures)] : []),
     "", "<table>", "<tr><th>Before</th><th>After</th></tr>", ...rows, "</table>", "",
     `<sub>Taken at ${sha.slice(0, 7)}. The pictures are saved when this is merged.</sub>`,
   ].join("\n"), "");

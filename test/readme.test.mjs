@@ -20,6 +20,10 @@ test("code examples, unknown names and unclosed markers are left alone", () => {
   assert.ok(text.startsWith("```md\n" + block("home") + "\n```\n" + block("nope") + "\n<!-- torinao:menu -->\nmy words\n"));
   assert.deepEqual([unknown, used], [["nope"], ["home"]]);
 });
+test("a place for a picture that does not exist yet is left as it is", () => {
+  const { text, used } = fill(`${block("home")}\n${block("menu")}`, config, "docs/shots", new Set(["home-dark.png"]));
+  assert.ok(text.startsWith(block("home"))); assert.match(text, /menu-phone\.png/); assert.deepEqual(used, ["home", "menu"]);
+});
 test("Windows line endings are kept", () => {
   const { text } = fill("a\r\n<!-- torinao:home -->\r\n<!-- /torinao -->\r\n", config, "docs/shots");
   assert.ok(!/[^\r]\n/.test(text));

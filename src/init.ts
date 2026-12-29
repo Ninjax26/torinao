@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { launch } from "./browser.js";
 import { ConfigError, parseConfig, variants, type Theme } from "./config.js";
@@ -53,14 +53,14 @@ export async function visit(url: string, hide: string[]): Promise<Seen> {
 const quote = (value: string) => /^[\w./:-][\w ./:-]*$/.test(value) && !/: |:$|^\W*$|^[-\d.]+$/.test(value) ? value : JSON.stringify(value);
 export const nameFor = (page: string) => page.replace(/%[0-9a-f]{2}/gi, "-").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "page";
 
-export function shotsFile({ name, start, hide }: Project, url: string, { themes, pages }: Seen): string {
+export function shotsFile({ name, start, hide }: Project, url: string, { themes, pages }: Seen, readme = "README.md"): string {
   const names = new Set(["home"]), more = pages.flatMap(page => {
     const name = nameFor(page); if (names.has(name)) return []; names.add(name);
     return [`  # - name: ${name}`, `  #   page: ${quote(page)}`];
   });
   return [
     "# Pictures torinao keeps up to date. All settings: https://github.com/Ninjax26/torinao#settings",
-    ...(start ? [`start: ${quote(start)}`] : []), `url: ${url}`,
+    ...(start ? [`start: ${quote(start)}`] : []), `url: ${url}`, ...(readme !== "README.md" ? [`readme: ${quote(readme)}`] : []),
     ...(themes.length > 1 ? ["themes: [light, dark]"] : []), ...(hide.length ? [`hide: [${hide.join(", ")}]`] : []),
     "", "shots:", "  - name: home", `    alt: ${quote(`The ${name} home page`)}`,
     ...(more.length ? ["", "  # Pages found on your site. Remove the # to add one.", ...more] : []),
@@ -123,10 +123,10 @@ ${setup}      - uses: actions/setup-node@v7
 ${berry ? "      - run: corepack enable\n" : ""}      - run: ${install}
       - uses: ${ACTION}@${VERSION}
 
-  # Can write, so it never runs your app.
+  # Can write, so it never runs your app. It also runs when a picture could not be taken, to say so.
   publish:
     needs: capture
-    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: \${{ !cancelled() && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write, pull-requests: write }
@@ -137,13 +137,15 @@ ${berry ? "      - run: corepack enable\n" : ""}      - run: ${install}
 `;
 }
 
-export async function init(root: string, options: { start?: string; url?: string; action: boolean }, say: (text: string) => void): Promise<void> {
+// ready runs once it is clear that there is something to do, for example to download the browser.
+export async function init(root: string, options: { start?: string; url?: string; action: boolean }, say: (text: string) => void, ready = async () => {}): Promise<void> {
   if (existsSync(join(root, "shots.yml"))) throw new ConfigError("This project already has a shots.yml. Run torinao to take the pictures.");
   const project = await look(root);
   if (options.start) project.start = options.start;
   if (options.url && !/^https?:\/\/[^\s/]+/.test(options.url)) throw new ConfigError("--url must start with http:// or https://.");
   if (!project.start && !options.url) throw new ConfigError(`Could not tell how to start this project. Tell torinao, for example:\n\n  torinao init --start "npm run dev"\n\nIf it is already running:\n\n  torinao init --url http://localhost:3000`);
 
+  await ready();
   say(project.start ? `Starting your app with: ${project.start}` : `Looking at ${options.url}`);
   const app = await startApp(project.start, options.url ? new URL(options.url).origin : null, root);
   let seen: Seen;
@@ -153,10 +155,12 @@ export async function init(root: string, options: { start?: string; url?: string
   } finally { await app.stop(); }
   say(seen.themes.length > 1 ? "It has a light and a dark look, so both are taken." : "Light and dark look the same, so one picture is enough.");
 
-  const names = ["README.md", "readme.md", "Readme.md"], path = join(root, names.find(name => existsSync(join(root, name))) ?? names[0]);
+  // Use the spelling on disk even on a case-insensitive Mac/Windows: GitHub CI is case-sensitive.
+  const names = ["README.md", "readme.md", "Readme.md"], entries = await readdir(root);
+  const path = join(root, names.find(name => entries.includes(name)) ?? entries.find(name => name.toLowerCase() === "readme.md") ?? names[0]);
   const readme = await readFile(path, "utf8").catch(() => null);
   project.name = titleOf(readme) ?? project.name;
-  await writeFile(join(root, "shots.yml"), shotsFile(project, app.url, seen), { flag: "wx" });
+  await writeFile(join(root, "shots.yml"), shotsFile(project, app.url, seen, basename(path)), { flag: "wx" });
   say("Made shots.yml");
 
   if (!readme?.includes("<!-- torinao:")) { await writeFile(path, markReadme(readme, project.name)); say(`${readme === null ? "Made" : "Added a place for the picture to"} ${basename(path)}`); }

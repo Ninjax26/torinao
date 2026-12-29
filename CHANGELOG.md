@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- **One broken step no longer stops everything.** The other pictures are still taken and saved, and all failures are listed together at the end.
+- **Pull requests say what could not be taken.** The comment names the picture and the step. If you set up the GitHub Action before, copy the new `if:` line of the `publish` job from the README.
+- **A renamed button is pointed out.** When a step finds nothing, the message names the nearest button, link or field on the page. With `redact`, it does not, so that nothing you covered ends up in a message.
+- `torinao run <name>` and `torinao check <name>` take only one picture or film.
+- `torinao clean` takes secrets out of recordings that an older version made. `torinao demo` warns when that is needed.
+- A skill for coding agents: `npx skills add Ninjax26/torinao`.
+- `torinao --version`, and a short answer to a mistyped command, option, setting or name.
+
+### Fixed
+
+- **More secrets are taken out of recordings:** values that are named by the field next to them, as in `{"key": "password", "value": "..."}` and lists of headers, passwords inside addresses such as `postgres://app:...@db`, private keys, recovery codes, and keys of npm, Hugging Face, Shopify, SendGrid, DigitalOcean and webhooks. Run `torinao clean` once to take them out of recordings you already have.
+- Labels such as "Forgot your password?" no longer turn into `removed-by-torinao` when an app loads its texts from its server.
+- Recording a film on another computer no longer marks all older pictures as taken there.
+- `init` and `record` check for mistakes before they download the browser, and `torinao` downloads it by itself on a computer that does not have it.
+- `init` finds an app that only says "Server running on port 3000", and picks the page when the same command also starts an API.
+- A number without quotes, such as `text: 2024`, gets a message that says to add them.
+- A README does not point at a picture that does not exist yet.
+- **Two servers with the same address, such as `/status`, no longer get each other's answers without a word.** In films and in live demos, the server that was asked comes first. New recordings also remember which server was the app's own. A film says when it had to use the answer to a different request.
+- Pictures are written after the last one was taken, so stopping halfway leaves all files as they were. Pictures from another system are only replaced together, once every one can be taken.
+- `torinao demo` keeps the old demo when making a new one fails, and does not replace a folder in which you changed or added something. A demo made by an older version has to be deleted once, or get another folder with `--out`.
+- Emptying a field is recorded, and can be written as `text: ""`. Spaces before and after a text are kept.
+- `init` writes down the exact name of your README, such as `readme.md`, which matters on GitHub and Linux.
+
 ## 0.6.1
 
 ### Fixed

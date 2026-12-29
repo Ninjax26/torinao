@@ -18,9 +18,12 @@ The tests film real pages, so they take two to three minutes.
 | `src/capture.ts`, `src/record.ts`, `src/film.ts` | Pictures, the steps of a film, and the finished film |
 | `src/record-command.ts`, `src/session.ts`, `src/window.ts` | `torinao record` |
 | `src/clean.ts`, `src/answers.ts` | Takes secrets out of saved answers, and plays the answers back |
+| `src/again.ts` | `torinao clean` |
 | `src/demo.ts`, `src/demo-page.ts` | `torinao demo`, and the part of it that runs in the visitor's browser |
 | `src/login.ts`, `src/sockets.ts`, `src/mp4.ts` | Signing in with a test account, live connections, and videos |
+| `src/near.ts` | Finds what someone probably meant after a mistake |
 | `src/report.ts`, `src/publish.ts` | The GitHub Action |
+| `skills/torinao/SKILL.md` | What a coding agent is told. Change it together with the commands and steps |
 
 Rules that matter here:
 

@@ -78,6 +78,12 @@ Mark where a picture goes in your README:
 Then run `npx torinao`. It starts your app, takes the pictures, saves the ones that changed in `docs/shots`,
 and fills in the README. `npx torinao check` saves nothing and exits with 1 if a picture is out of date.
 
+While you work on one of them, `npx torinao run pricing` takes only that one. If a picture cannot be taken, the others still
+are, and the message says which step failed and what the page has instead.
+
+**With a coding agent,** such as Claude Code, Codex or Cursor: `npx skills add Ninjax26/torinao` teaches it to write the steps,
+film them and put them right when a button changes.
+
 ## Film your real app, login and all
 
 ```sh
@@ -106,6 +112,9 @@ npx torinao demo workspace
 
 This copies your built app into `demo-site` with the recorded data. In an interactive terminal, open the printed
 local URL to try it. In CI or with redirected output, the command only builds the folder.
+
+Making the demo again keeps the old one if something fails. If you changed or added something in that folder, Torinao does not
+replace it. Delete the folder, or use another one with `--out demo-site-new`. The same goes for a demo from before 0.7.0.
 
 - **Check the recording first.** The shot needs an `answers` file in `shots.yml`. Typing into a form that only changes
   the page can produce a film without saving any responses. If your app loads data, trigger that request after you
@@ -183,7 +192,7 @@ Another example:
 | Step | What it does |
 |---|---|
 | `click`, `hover`, `scroll` | Goes to words on the page, or to a CSS selector such as `#save` |
-| `type` | Types `text` into the field named by `into`. Sets colours (`#1f8a4c`), dates (`2025-01-31`) and sliders too |
+| `type` | Types `text` into the field named by `into`. Use `text: ""` to clear it. Sets colours (`#1f8a4c`), dates (`2025-01-31`) and sliders too |
 | `choose` | Picks `option` in the list named by `from` |
 | `upload` | Puts `file` into the field named by `into` |
 | `press` | Presses a key, such as `Enter` |
@@ -193,13 +202,15 @@ It is not a screen recording. Torinao photographs each moment and draws the curs
 stays sharp and the film only changes when your app does. `webp` files are usually much smaller than `gif`.
 
 Without saved `answers`, steps really happen in your app, so use demo data.
+If your app now asks something that was not recorded, a film may use another answer from the same address, and says so. Look at the
+film then, or record it again. Live demos never do this.
 
 **For X and other places that want a video:** `npx torinao mp4 demo` turns a finished film into `demo.mp4`.
 
 ## Let GitHub do it
 
 `init` adds this for you as `.github/workflows/torinao.yml`. On a pull request, a comment shows each picture before and
-after. When it is merged, the new pictures are committed for you.
+after. It also names any picture that could not be taken, and why. When it is merged, the new pictures are committed for you.
 
 ```yaml
 name: Torinao
@@ -226,7 +237,7 @@ jobs:
 
   publish:                       # can write, never runs your app
     needs: capture
-    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     permissions: { contents: write, pull-requests: write }
     steps:
@@ -235,6 +246,8 @@ jobs:
       - uses: Ninjax26/torinao/publish@v0
 ```
 
+- **Set up before 0.7.0?** Copy the `if:` line of `publish` from above into your workflow. Without `!cancelled()`, GitHub skips the
+  comment when a picture could not be taken.
 - The second job checks everything the first one hands over against your `shots.yml`, and can only save
   pictures, `torinao.json` and your README.
 - Pictures for comments go to a branch called `torinao-previews`. It holds the 30 newest pull requests and is
@@ -277,7 +290,7 @@ connects only after you press Enter. The window's profile, with the login in it,
 
 | Taken out | Kept |
 |---|---|
-| Passwords, tokens, API keys, login cookies | Names, messages and other text on the pages you used |
+| Passwords, tokens, API keys, login cookies, recovery codes, private keys, and passwords inside addresses such as `postgres://app:...@db` | Names, messages and other text on the pages you used |
 | Email addresses, replaced with `person1@example.com` | Pictures and PDFs your app loaded, as they are |
 | Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Phone numbers, postal addresses, bank account numbers, short codes, and ids such as `8c5b1a3e-1111-4222-8333-444455556666` |
 
@@ -285,6 +298,9 @@ connects only after you press Enter. The window's profile, with the login in it,
 cleaning finds everything. A login sent without a name, such as `["join", "ada", "her-password"]`, looks like any other text. When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, about
 1 in 3 of those with `+` or `/` in them, and every one made only of small letters. So read the file first. The safest way is
 to record with a demo account that holds nothing private. `redact` covers parts of the film, but the text is still in the file.
+
+**After an update,** run `npx torinao clean`. Newer versions find more secrets, and this takes them out of the recordings you
+already have. A file that was pushed before stays in the Git history, so also change the passwords and keys that were in it.
 
 **If the film shows `removed-by-torinao` or `torinao-qkzmwbtrea`** where your app had a label or an order number, it looked like
 a secret. Put the right words back in `.torinao/<name>.json`, and film it again with `npx torinao`.
@@ -336,9 +352,10 @@ tenth: the film is made again whenever your design changes.
 **Does it explore my app by itself?** No. It repeats the steps you recorded or wrote. No AI is involved, so the same app
 always gives the same film.
 
-**What if a button is renamed?** The run stops and says which step could not find it. Change that line in `shots.yml`.
+**What if a button is renamed?** Torinao says which step could not find it and which button is nearest, such as `Did you mean "Send invoice"?`.
+It does not guess for you. Change that line in `shots.yml`. Your old film stays until then, and the other pictures are still taken.
 
-**What if a button moves into a menu?** The run stops, says that it is there but hidden, and keeps your old film. Add a step that
+**What if a button moves into a menu?** Torinao says that it is there but hidden, and keeps your old film. Add a step that
 opens the menu.
 
 **Can visitors of a live demo reach my server or my account?** The recording answers every request your

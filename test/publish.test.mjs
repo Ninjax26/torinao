@@ -17,8 +17,8 @@ let folder, github, hub;
 before(async () => { folder = await mkdtemp(join(tmpdir(), "torinao-")); });
 after(() => rm(folder, { recursive: true, force: true }));
 beforeEach(async t => { hub = await fakeGitHub(files); github = new GitHub("me/app", "token", hub.url); await rm(join(folder, "r"), { recursive: true, force: true }); t.after?.(() => hub.close()); });
-const go = async (entries, pictures, more = {}, moved = false) => {
-  if (entries) await saveReport(join(folder, "r"), { takenOn, moved, entries }, new Map(Object.entries(pictures)));
+const go = async (entries, pictures, more = {}, moved = false, failures = []) => {
+  if (entries) await saveReport(join(folder, "r"), { takenOn, moved, entries, failures }, new Map(Object.entries(pictures)));
   try { return await publish({ github, server: "https://github.com", sha: hub.refs.get("main"), report: join(folder, "r"), configPath: "shots.yml", branch: "main", ...more }); } finally { hub.close(); }
 };
 const both = [entry("home-light.png"), entry("home-dark.png", "same", 0)];
@@ -66,9 +66,36 @@ test("a pull request that changes nothing gets no comment", async () => {
   await go([entry("home-light.png", "same", 0)], {}, { pull: 5 });
   assert.equal(hub.comments.length, 0); assert.ok(!hub.refs.has(PREVIEWS));
 });
+const broken = [{ file: "home-dark.png", message: "\u001b[2mstep 2\u001b[22m (click: Send): could not find <img src=x> @ada www.evil.example [x](https://evil.example) `\nCall log:\n  - <b>Ada, 4 High Street</b>" }];
+test("a pull request is told which pictures could not be taken, as plain text", async () => {
+  await go([entry("home-light.png", "same", 0)], {}, { pull: 7 }, false, broken);
+  const [{ body }] = hub.comments;
+  assert.match(body, /1 picture could not be taken/); assert.match(body, /<code>home-dark\.png<\/code><br><code>step 2 &#40;click&#58; Send&#41;&#58; could not find &#60;img src&#61;x&#62; &#64;ada [^<]*<\/code>/);
+  assert.ok(!/High Street|@ada|www\.|https:|<img|\]\(/.test(body), body); assert.ok(!hub.refs.has(PREVIEWS));
+});
+test("a pull request with changes and failures shows both", async () => {
+  await go([entry("home-light.png")], { "home-light.png": png("new light") }, { pull: 8 }, false, broken);
+  assert.match(hub.comments[0].body, /changes 1 of 2 pictures[\s\S]*could not be taken[\s\S]*<table>/);
+});
+test("after a push, what could be taken is saved, and nothing points at a picture that is not there", async () => {
+  hub.seed("main", { "shots.yml": yml, "README.md": files["README.md"] });
+  assert.match(await go([entry("home-light.png", "new", 1)], { "home-light.png": png("new light") }, {}, false, broken), /Retake 1 picture on main\. 1 could not be taken and was left alone/);
+  assert.ok(hub.read("main", "docs/shots/home-light.png")); assert.equal(hub.read("main", "README.md").toString(), files["README.md"]);
+});
+test("a new system is only written down once every picture is from it", async () => {
+  const before = hub.refs.get("main");
+  assert.match(await go([entry("home-light.png")], { "home-light.png": png("new light") }, {}, true, broken), /^Nothing was saved, because 1 could not be taken/);
+  assert.equal(hub.refs.get("main"), before, "a commit with every push would help nobody");
+  assert.equal(hub.read("main", "docs/shots/torinao.json").toString(), "{}");
+});
+test("without a report, the message says where to look", async () => {
+  await assert.rejects(go(null), /handed over no pictures\. Open that job/);
+});
 test("a report that lies is refused before anything is written", async () => {
-  const bad = async (entries, pictures, message) => { await rm(join(folder, "r"), { recursive: true, force: true }); await saveReport(join(folder, "r"), { takenOn, moved: false, entries }, new Map(Object.entries(pictures))); await assert.rejects(publish({ github, server: "", sha: hub.refs.get("main"), report: join(folder, "r"), configPath: "shots.yml", branch: "main" }), message); };
+  const bad = async (entries, pictures, message, failures = []) => { await rm(join(folder, "r"), { recursive: true, force: true }); await saveReport(join(folder, "r"), { takenOn, moved: false, entries, failures }, new Map(Object.entries(pictures))); await assert.rejects(publish({ github, server: "", sha: hub.refs.get("main"), report: join(folder, "r"), configPath: "shots.yml", branch: "main" }), message); };
   await bad([entry("../../src/app.js")], {}, /not in shots.yml/);
+  await bad([entry("home-light.png", "same", 0)], {}, /not in shots.yml/, [{ file: "../x", message: "" }]);
+  await bad([entry("home-light.png", "same", 0)], {}, /not in shots.yml/, [{ file: "home-light.png", message: "" }]);
   await bad([entry("evil.png")], { "evil.png": png("") }, /not in shots.yml/);
   await bad([entry("home-light.png")], { "home-light.png": Buffer.from("<script>") }, /not a picture/);
   await bad([entry("home-light.png")], {}, /missing/);

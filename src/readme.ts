@@ -17,8 +17,9 @@ function html(shot: Shot, folder: string): string {
 
 const START = (name: string) => `<!-- torinao:${name} -->`, END = "<!-- /torinao -->";
 
+// absent holds pictures that do not exist yet, because taking them failed. A place for one of those is left as it is.
 // Fills everything between <!-- torinao:home --> and <!-- /torinao -->. Nothing else is touched.
-export function fill(source: string, config: Config, folder: string): { text: string; used: string[]; unknown: string[] } {
+export function fill(source: string, config: Config, folder: string, absent = new Set<string>()): { text: string; used: string[]; unknown: string[] } {
   const used: string[] = [], unknown: string[] = [];
   // Examples inside code blocks are left alone.
   const parts = source.split(/(^(?:```|~~~)[\s\S]*?^(?:```|~~~)[^\S\n]*$)/m);
@@ -26,19 +27,20 @@ export function fill(source: string, config: Config, folder: string): { text: st
     const shot = config.shots.find(item => item.name === name);
     if (!shot) { unknown.push(name); return block; }
     used.push(name);
+    if (variants(shot).some(({ file }) => absent.has(file))) return block;
     const line = block.includes("\r\n") ? "\r\n" : "\n";
     return [START(name), html(shot, folder), END].join("\n").replace(/\n/g, line);
   })).join("");
   return { text, used, unknown };
 }
 
-export async function updateReadme(config: Config, root: string, write: boolean) {
+export async function updateReadme(config: Config, root: string, write: boolean, absent?: Set<string>) {
   if (!config.readme) return null;
   const path = resolve(root, config.readme);
   const source = await readFile(path, "utf8").catch(() => null);
   if (source === null) return null;
   const folder = relative(dirname(path), join(root, config.out)).split(sep).join("/") || ".";
-  const { text, used, unknown } = fill(source, config, folder);
+  const { text, used, unknown } = fill(source, config, folder, absent);
   if (write && text !== source) await writeFile(path, text);
   return { changed: text !== source, used, unknown };
 }

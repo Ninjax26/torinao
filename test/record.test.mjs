@@ -12,6 +12,7 @@ import { parseConfig, variants } from "../dist/config.js";
 import { makeDemo, serveDemo } from "../dist/demo.js";
 import { recordShot } from "../dist/record-command.js";
 import { run } from "../dist/run.js";
+import { Session } from "../dist/session.js";
 import { openStage } from "../dist/stage.js";
 import { Window } from "../dist/window.js";
 import { loginApp } from "./login-app.mjs";
@@ -142,6 +143,35 @@ test("secrets are removed, and ordinary words are not", () => {
   cleaner.secret("cookie-only-the-server-reads"); assert.equal(cleaner.sweep('{"x":"cookie-only-the-server-reads","y":"a8f7s6d5f4g3h2j1k0"}'), `{"x":"${REMOVED}","y":"${REMOVED}"}`);
   const twice = cleaner.json(JSON.stringify(out)); assert.equal(twice, JSON.stringify(out));
 });
+test("secrets are found when their name stands next to them", () => {
+  const cleaner = new Cleaner(), pem = kind => `-----BEGIN ${kind}-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC/x\nMzEfYyjiWA4R4\n-----END ${kind}-----`;
+  const out = cleaner.value({
+    settings: [{ key: "password", value: "hunter2" }, { name: "SMTP_PASSWORD", value: "p w" }, { name: "theme", value: "dark" }, { name: "Reset password", label: "Reset" }],
+    headers: [["x-api-key", "k-12"], ["accept", "text/html"]], tags: ["password", "token"],
+    recoveryCodes: ["abcd-1234", "efgh-5678"], mnemonic: "legal winner thank year", country_code: "US",
+    db: "postgres://app:hunter22@db.example.net:5432/main", cache: "REDIS_URL=redis://:pw12@cache:6379", port: "http://localhost:3000/a@b",
+    text: `before ${pem("RSA PRIVATE KEY")} after`, open: pem("PUBLIC KEY").replace(/\n[^-]+\n/, " x "),
+  });
+  assert.deepEqual(out.settings, [{ key: "password", value: REMOVED }, { name: "SMTP_PASSWORD", value: REMOVED }, { name: "theme", value: "dark" }, { name: "Reset password", label: "Reset" }]);
+  assert.deepEqual([out.headers, out.tags], [[["x-api-key", REMOVED], ["accept", "text/html"]], ["password", "token"]]);
+  assert.deepEqual([out.recoveryCodes, out.mnemonic, out.country_code], [[REMOVED, REMOVED], REMOVED, "US"]);
+  assert.deepEqual([out.db, out.cache, out.port], [`postgres://app:${REMOVED}@db.example.net:5432/main`, `REDIS_URL=redis://:${REMOVED}@cache:6379`, "http://localhost:3000/a@b"]);
+  assert.equal(out.text, `before -----BEGIN RSA PRIVATE KEY----- ${REMOVED} -----END RSA PRIVATE KEY----- after`); assert.equal(out.open, "-----BEGIN PUBLIC KEY----- x -----END PUBLIC KEY-----");
+  for (const key of [fake("npm_", "a1".repeat(18)), fake("hf_", "aB".repeat(17)), fake("whsec_", "aB3".repeat(8)), fake("shpat_", "0a".repeat(16)), fake("ASIA", "ABCDEFGHIJKLMNOP")]) assert.equal(cleaner.text(`key ${key}.`), `key ${REMOVED}.`);
+  assert.deepEqual(new Cleaner().value(out), out);
+});
+test("a name in a pair counts when people would read it as the name of a secret", () => {
+  const cleaner = new Cleaner();
+  assert.deepEqual(cleaner.value([{ name: "API key", value: "k1" }, { name: "Access Token", value: "t1" }, { name: "Secret garden", value: 25 }, { key: "otp", value: 493021 }]), [{ name: "API key", value: REMOVED }, { name: "Access Token", value: REMOVED }, { name: "Secret garden", value: 25 }, { key: "otp", value: REMOVED }]);
+  assert.deepEqual(cleaner.value([["Secret garden", 25], ["Tea house", 4]]), [["Secret garden", 25], ["Tea house", 4]]);
+  // On a live connection, a list with one sign-in in it looks like a list of pairs.
+  assert.deepEqual(JSON.parse(cleaner.message('[["login","hunter2"]]')), [["login", REMOVED]]);
+});
+test("labels about passwords are kept, and passwords are not", () => {
+  const labels = { forgotPassword: "Forgot your password?", "login.reset_password": "Reset password", signInWithToken: "Sign in with a token", enterApiKey: "Enter your API key" };
+  assert.deepEqual(new Cleaner().value(labels), labels);
+  for (const [key, value] of [["password", "my password"], ["token", "a token"], ["userPassword", "correct horse battery"], ["userPassword", "my password is hunter2"], ["newPassword", "password"], ["dbPassword", "MyPassword"], ["newPassword", "my new password"], ["clientSecret", "secret sauce recipe"], ["clientSecret", "abc def"], ["accessToken", "token $ecret"]]) assert.equal(new Cleaner().value({ [key]: value })[key], REMOVED, `${key}: ${value}`);
+});
 test("numeric secrets and values containing the redaction marker are still removed", () => {
   const cleaner = new Cleaner();
   const result = cleaner.value({ otp: 123456, cvv: 123, total: 123456, password: REMOVED + "-sample" });
@@ -198,4 +228,25 @@ test("the same question gets its own answer, and asking again gets the next one"
   assert.deepEqual(["1", "2", "2"], [0, 0, 0].map(() => book.find("GET", "http://other/s").body));
   assert.equal(book.find("GET", "http://a/list?page=1").body, "p1"); assert.equal(book.find("GET", "http://a/list?page=9").body, "p2");
   assert.equal(book.find("POST", "http://a/s", '{"operationName":"B","t":1}').body, "B"); assert.equal(book.find("GET", "http://a/none"), null);
+});
+
+test("recording a filter clear keeps the empty type step and intentional whitespace", async () => {
+  let hear;
+  const context = {
+    exposeBinding: async (_name, binding) => { hear = message => binding(null, message); },
+    addInitScript: async () => {}, on: () => {},
+    storageState: async () => ({ cookies: [], origins: [] }),
+  };
+  const page = { context: () => context, url: () => "http://localhost:3000/", on: () => {}, once: () => {}, reload: async () => {}, evaluate: async () => [] };
+  const session = await Session.open(page); await session.start();
+  await hear({ kind: "type", target: "Search", text: "Ada" });
+  await hear({ kind: "type", target: "Search", text: "" });
+  await hear({ kind: "click", target: "Apply" });
+  await hear({ kind: "type", target: "Search", text: " Bob " });
+  session.stop();
+  assert.deepEqual(session.steps(), [
+    { kind: "type", target: "Search", text: "" },
+    { kind: "click", target: "Apply" },
+    { kind: "type", target: "Search", text: " Bob " },
+  ]);
 });

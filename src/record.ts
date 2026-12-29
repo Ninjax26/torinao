@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Locator, Page } from "playwright";
 import type { Shot, Step, Variant } from "./config.js";
+import { onThePage } from "./near.js";
 import type { Stage } from "./stage.js";
 
 export type Point = { x: number; y: number };
@@ -15,6 +16,15 @@ const SELECTOR = /^([.#[]|css=)/;
 const FIELDS = "input:not([type=button],[type=submit],[type=hidden]),textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=searchbox]";
 const describe = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
 
+export class NotFound extends Error { constructor(readonly target: string, readonly field: boolean) { super(`could not find "${target}" on the page.`); } }
+// Adds what the page has instead, so that a renamed button is quick to put right. With redact, names that are covered in
+// the film could end up in a message on GitHub, so then nothing is added.
+export async function explain(page: Page, error: Error, covered = false): Promise<string> {
+  if (!(error instanceof NotFound) || covered || SELECTOR.test(error.target)) return error.message;
+  const outline = await page.locator("body").ariaSnapshot({ timeout: 3000 }).catch(() => "");
+  return error.message + onThePage(error.target, outline, error.field);
+}
+
 // Finds what the step names: a CSS selector if it starts like one, otherwise words on the page.
 export async function find(page: Page, target: string, field = false): Promise<Locator> {
   const tries = SELECTOR.test(target) ? [page.locator(target)] : field
@@ -27,7 +37,7 @@ export async function find(page: Page, target: string, field = false): Promise<L
     for (const item of all) if (await item.isVisible()) return item;
   }
   if (!SELECTOR.test(target) && await page.getByText(target, { exact: true }).count()) throw new Error(`"${target}" is there, but hidden. If it is inside a menu, add a step before this one that opens the menu.`);
-  throw new Error(`could not find "${target}" on the page.`);
+  throw new NotFound(target, field);
 }
 
 export async function record(stage: Stage, shot: Shot, { size }: Variant): Promise<{ scenes: Buffer[]; moves: Move[]; steady: boolean }> {
@@ -110,6 +120,10 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         }
         await item.click({ timeout: 10_000 });
         // What is already in the field is replaced.
+        if (!step.text.length) {
+          await item.fill("", { timeout: 10_000 });
+          await after(500); continue;
+        }
         if (await item.evaluate(el => ((el as HTMLInputElement).value ?? el.textContent ?? "") !== "")) await page.keyboard.press("ControlOrMeta+a");
         // Long texts are typed a few letters at a time, so the film stays short.
         const letters = [...step.text], chunk = Math.max(1, Math.ceil(letters.length / 24));
@@ -151,7 +165,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         await nextMoment();
         await after(900);
       }
-    } catch (error) { throw new Error(`step ${index + 1} (${describe(step)}): ${(error as Error).message}`); }
+    } catch (error) { throw new Error(`step ${index + 1} (${describe(step)}): ${await explain(page, error as Error, shot.redact.length > 0)}`); }
   }
   moves.push({ kind: "hold", scene: scenes.length - 1, ms: 1600 });
   return { scenes, moves, steady };

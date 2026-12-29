@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
+import { didYouMean } from "./near.js";
 
 export type Shot = {
   name: string;
@@ -59,10 +60,12 @@ const isObject = (value: unknown): value is Raw => typeof value === "object" && 
 
 function known(raw: Raw, allowed: string[], where: string) {
   for (const key of Object.keys(raw)) {
-    if (!allowed.includes(key)) throw new ConfigError(`${where}: unknown setting "${key}". Known settings: ${allowed.join(", ")}.`);
+    if (!allowed.includes(key)) throw new ConfigError(`${where}: unknown setting "${key}".${didYouMean(key, allowed)} Known settings: ${allowed.join(", ")}.`);
   }
 }
 function text(value: unknown, where: string): string {
+  // YAML reads 2024, 1.50 and true as something other than text, and would change 1.50 to 1.5.
+  if (["number", "boolean"].includes(typeof value) || value instanceof Date) throw new ConfigError(`${where} must be text. Put quotes around it, such as "2024".`);
   if (typeof value !== "string" || !value.trim()) throw new ConfigError(`${where} must be text.`);
   return value;
 }
@@ -86,7 +89,8 @@ function steps(value: unknown, where: string): Step[] {
     if (kind === "type") {
       if (!isObject(what)) throw new ConfigError(`${at}: type needs into and text, such as type: { into: "Email", text: "me@example.com" }.`);
       known(what, ["into", "text"], `${at}: type`);
-      return { kind, target: text(what.into, `${at}: into`), text: text(what.text, `${at}: text`) };
+      // An empty string clears the field; whitespace can also be meaningful to the app.
+      return { kind, target: text(what.into, `${at}: into`), text: typeof what.text === "string" ? what.text : text(what.text, `${at}: text`) };
     }
     if (kind === "choose" || kind === "upload") {
       const [a, b] = kind === "choose" ? ["from", "option"] : ["into", "file"];
@@ -95,7 +99,7 @@ function steps(value: unknown, where: string): Step[] {
       const target = text(what[a], `${at}: ${a}`), other = text(what[b], `${at}: ${b}`);
       return kind === "choose" ? { kind, target, option: other } : { kind, target, file: other };
     }
-    throw new ConfigError(`${at}: "${kind}" is not an action. Use click, type, choose, upload, press, hover, scroll or wait.`);
+    throw new ConfigError(`${at}: "${kind}" is not an action.${didYouMean(kind, ["click", "type", "choose", "upload", "press", "hover", "scroll", "wait"])} Use click, type, choose, upload, press, hover, scroll or wait.`);
   });
 }
 function themes(value: unknown, where: string): Theme[] {

@@ -4,14 +4,16 @@ import { dirname, join, resolve } from "node:path";
 import { launch } from "./browser.js";
 import { ConfigError, variants, type Config } from "./config.js";
 import { darkroom } from "./film.js";
+import { didYouMean } from "./near.js";
 
 // Sites such as X take no GIF or WebP of this size, so a finished film can be turned into an MP4.
-export async function makeMp4(config: Config, root: string, name: string, say: (text: string) => void): Promise<void> {
+export async function makeMp4(config: Config, root: string, name: string, say: (text: string) => void, ready = async () => {}): Promise<void> {
   const shot = config.shots.find(shot => shot.name === name);
-  if (!shot) throw new ConfigError(`shots.yml has no shot called "${name}".`);
+  if (!shot) throw new ConfigError(`shots.yml has no shot called "${name}".${didYouMean(name, config.shots.map(({ name }) => name))}`);
   if (!shot.steps) throw new ConfigError(`"${name}" is a picture and not a film.`);
   const encoder = await readFile(join(dirname(createRequire(import.meta.url).resolve("h264-mp4-encoder/package.json")), "embuild/dist/h264-mp4-encoder.web.js"));
   const films = await Promise.all(variants(shot).map(async ({ file }) => ({ file, data: await readFile(resolve(root, config.out, file)).catch(() => { throw new ConfigError(`There is no ${join(config.out, file)} yet. Make the film first: torinao`); }) })));
+  await ready();
   const browser = await launch();
   try {
     for (const { file, data } of films) {

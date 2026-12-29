@@ -1,6 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { ConfigError, type Config, type Step } from "./config.js";
-import { find } from "./record.js";
+import { explain, find, NotFound } from "./record.js";
 
 // What the browser holds after signing in. It stays in memory and is never written down.
 export type SignedIn = { state: Awaited<ReturnType<import("playwright").BrowserContext["storageState"]>>; session: { name: string; value: string }[] };
@@ -39,7 +39,7 @@ export async function signIn(browser: Browser, config: Config): Promise<SignedIn
         else if (step.kind === "wait") await (typeof step.for === "number" ? page.waitForTimeout(step.for) : page.getByText(step.for).first().waitFor({ timeout: 30_000 }));
       } catch (error) {
         // Playwright's own message repeats what was typed, which may be the password.
-        const reason = error instanceof Error && /^(could not find|")/.test(error.message) ? error.message : step.kind === "wait" ? `"${step.for}" did not appear.` : "it did not work.";
+        const reason = error instanceof NotFound ? await explain(page, error, config.shots.some(({ redact }) => redact.length > 0)) : error instanceof Error && /^(could not find|")/.test(error.message) ? error.message : step.kind === "wait" ? `"${step.for}" did not appear.` : "it did not work.";
         throw new Error(`Signing in, step ${i + 1} (${step.kind}${"target" in step ? `: ${step.target}` : ""}): ${reason}`);
       }
     }

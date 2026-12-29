@@ -224,3 +224,11 @@ test("works in any folder when the build says so, on pages inside folders too", 
   const page = await browser.newPage();
   try { await page.goto(here.url + "help/"); assert.equal(await page.evaluate(() => window.ready.local), "dark"); assert.deepEqual(await items(page), ["Tea"]); } finally { await page.close(); here.close(); }
 });
+test("the app's own server and another one with the same address keep their own answers in a demo", async () => {
+  const own = { ...saved, app: "https://shop.test", answers: [{ method: "GET", url: "https://pay.test/status", ...json("pay") }, { method: "GET", url: "https://shop.test/status", ...json("shop") }] };
+  const { root, config } = await project("", own), made = await makeDemo(root, config, "shop", quiet), running = await serveDemo(made.folder, made.base), page = await browser.newPage();
+  try {
+    await page.goto(running.url); const ask = url => page.evaluate(async url => (await fetch(url)).json(), url);
+    assert.deepEqual([await ask("/status"), await ask("https://pay.test/status")], ["shop", "pay"]);
+  } finally { await page.close(); running.close(); }
+});

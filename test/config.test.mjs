@@ -32,10 +32,20 @@ test("mistakes are explained", () => {
   fails(base + "  - name: a\n    devices: [watch]", /not a device/);
   fails("devices: [phone]\nviewport: 900x900\n" + base + "  - name: a", /not both/);
   fails(base + "  - name: a\n    colour: red", /unknown setting "colour"/);
+  fails(base + "  - name: a\n    step: []", /unknown setting "step"\. Did you mean "steps"\?/);
+  fails(base + "  - name: a\n    steps: [{ clik: Save }]", /"clik" is not an action\. Did you mean "click"\?/);
+  fails(base + "  - name: a\n    steps: [{ type: { into: Year, text: 2024 } }]", /text must be text\. Put quotes around it/);
   fails(base + "  - name: a\n    steps: []", /at least one step/);
   fails(base + "  - name: a\n    steps: [{ jump: high }]", /"jump" is not an action/);
   fails(base + "  - name: a\n    steps: [{ type: hello }]", /needs into and text/);
   fails(base + "  - name: a\n    zoom: true", /needs steps/);
   fails(base + "  - name: a\n    fullPage: true\n    steps: [{ wait: 100 }]", /cannot be used with steps/);
   fails(base + "  - name: a\n    themes: [light, dark]\n  - name: a-dark", /both be saved/);
+});
+
+test("type steps can clear a field or preserve intentional whitespace", () => {
+  const shot = parseConfig(base + '  - name: search\n    steps: [{type: {into: Search, text: ""}}, {type: {into: Search, text: " A "}}]').shots[0];
+  assert.deepEqual(shot.steps, [{ kind: "type", target: "Search", text: "" }, { kind: "type", target: "Search", text: " A " }]);
+  fails(base + "  - name: search\n    steps: [{type: {into: Search}}]", /text must be text/);
+  fails(base + "  - name: search\n    steps: [{type: {into: Search, text: 123}}]", /text must be text/);
 });

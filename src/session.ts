@@ -169,7 +169,8 @@ export class Session {
       // The page shows the replaced addresses when it is filmed, so what is clicked is named the same way.
       const next = this.heard[i + 1], target = clean(item.target);
       if (item.kind === "scroll") return (next?.at ?? ended + 9999) - item.at > 1500 ? [{ kind: "scroll", target }] : [];
-      if (item.kind === "type") return item.text.trim() ? [{ kind: "type", target, text: clean(item.text.trimEnd()) }] : [];
+      // Clearing a field is an action too. Preserve leading and trailing whitespace.
+      if (item.kind === "type") return [{ kind: "type", target, text: clean(item.text) }];
       if (item.kind === "choose") return [{ kind: "choose", target, option: clean(item.option) }];
       if (item.kind === "upload") return [{ kind: "upload", target, file: item.file.replace(/^.*[\\/]/s, "") }]; // Only a name: the page must not choose a file from elsewhere.
       return [{ kind: "click", target }];
@@ -181,7 +182,7 @@ export class Session {
     await Promise.race([Promise.all(this.work.keys()), new Promise(resolve => setTimeout(resolve, 5000))]);
     for (const where of this.work.values()) this.notes.add(`${where} was still loading when you stopped, so it was not saved.`);
     this.answers.sort((a, b) => a.order - b.order);
-    const sockets = this.talk(), saved: Saved = { about: ABOUT, ...this.kept, answers: this.answers.map(({ answer }) => answer), ...(sockets.length ? { sockets } : {}) };
+    const sockets = this.talk(), saved: Saved = { about: ABOUT, app: this.app, ...this.kept, answers: this.answers.map(({ answer }) => answer), ...(sockets.length ? { sockets } : {}) };
     return { page: new URL(this.cleaner.url(this.app + this.path)).href.slice(this.app.length), steps: this.steps(), saved, file: this.cleaner.sweep(JSON.stringify(saved, null, 1)) + "\n" };
   }
 }
