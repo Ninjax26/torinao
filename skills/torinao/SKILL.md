@@ -37,6 +37,7 @@ Torinao opens the user's web app in a browser, follows the steps in `shots.yml`,
 - `type: { into: Field, text: "..." }`, `choose: { from: List, option: "..." }`, `upload: { into: Field, file: path }`,
   `press: Enter`.
 - `wait: Words that appear`. End a film with one, so that the result is in it. Do not guess with a number of milliseconds.
+- If a note says that a step fits several things, give the right one a `data-testid` and use `css=[data-testid="..."]`.
 - Put quotes around numbers and dates: `text: "2024"`.
 
 ## When a step fails

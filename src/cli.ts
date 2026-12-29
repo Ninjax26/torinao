@@ -54,10 +54,12 @@ For demo:
   --no-test             Do not try the demo after making it`;
 
 const COMMANDS = ["init", "record", "demo", "mp4", "clean", "run", "check"];
+// Light and dark have the same steps, so a note about one is given once.
+const said = new Set<string>();
 const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
 function line(result: Result) {
   const share = result.reason === "pixels" ? `  ${(result.share * 100).toFixed(2)}% different` : "";
-  return `  ${reasons[result.reason].padEnd(15)} ${result.file}${share}${result.steady ? "" : "  (never stopped moving; try hide)"}${result.unredacted.map(item => `\n  WARNING: redact "${item}" matched nothing, so nothing was covered`).join("")}${result.unanswered.slice(0, 5).map(item => `\n  Note: ${item} is not among the saved answers. If something is missing, record again`).join("")}`;
+  return `  ${reasons[result.reason].padEnd(15)} ${result.file}${share}${result.steady ? "" : "  (never stopped moving; try hide)"}${result.unredacted.map(item => `\n  WARNING: redact "${item}" matched nothing, so nothing was covered`).join("")}${result.unanswered.slice(0, 5).map(item => `\n  Note: ${item} is not among the saved answers. If something is missing, record again`).join("")}${result.unsure.filter(item => !said.has(item) && said.add(item)).map(item => `\n  Note: ${item}`).join("")}`;
 }
 
 // Uses the demo once the way it was recorded. When it will be published, that has to work.
@@ -66,9 +68,10 @@ async function tryDemo(folder: string, base: string, shot: Shot, must: boolean) 
   try {
     await ensureBrowser(say);
     say("Trying the demo with everything else switched off.");
-    const { steps, missed, outside } = await testDemo(folder, base, shot, process.cwd());
+    const { steps, missed, outside, unsure } = await testDemo(folder, base, shot, process.cwd());
     say(`It works${steps ? `: ${steps} of ${steps} steps, without a server` : ". The recording has no steps to try"}.`);
     if (outside.length) say(`It still loads something from ${[...new Set(outside)].join(", ")}, and does not work without that.`);
+    for (const item of unsure) say(`Note: ${item}`);
     if (missed.length) say(`Not recorded, but asked for: ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? ` and ${missed.length - 5} more` : ""}. If something is missing in the demo, record again.`);
     console.log();
   } catch (error) {

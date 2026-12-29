@@ -3,36 +3,36 @@ import type { BrowserContext, Page } from "playwright";
 import { launch } from "./browser.js";
 import { variants, type Shot, type Step } from "./config.js";
 import { serveDemo } from "./demo.js";
-import { explain, find, isSelector, nameOf } from "./record.js";
+import { explain, find, isSelector, meant, nameOf } from "./record.js";
 
 // missed: what the app asked for that was not recorded. outside: other sites it cannot do without.
-export type Tested = { steps: number; missed: string[]; outside: string[] };
+export type Tested = { steps: number; missed: string[]; outside: string[]; unsure: string[] };
 export class DemoBroken extends Error {}
 
 const PICKED = /^(color|range|date|time|month|week|datetime-local)$/;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Things appear when the app is ready, so this looks again until they do.
-async function wait(page: () => Page, target: string, field: boolean, seconds: number) {
+async function wait<T>(look: () => Promise<T>, seconds: number): Promise<T> {
   const end = Date.now() + seconds * 1000;
   for (;;) {
-    try { return await find(page(), target, field); } catch (error) { if (Date.now() > end) throw error; }
+    try { return await look(); } catch (error) { if (Date.now() > end) throw error; }
     await pause(100);
   }
 }
 
-async function act(step: Step, page: () => Page, root: string): Promise<void> {
+async function act(step: Step, page: () => Page, root: string, strict: boolean, note: (text: string) => void): Promise<void> {
   const limit = { timeout: 10_000 };
   if (step.kind === "wait") {
     if (typeof step.for === "number") return void await pause(step.for);
-    return void await wait(page, step.for, false, 20).catch(() => { throw new Error(`waited 20 seconds, but "${step.for}" did not appear.`); });
+    return void await wait(() => find(page(), step.for as string), 20).catch(() => { throw new Error(`waited 20 seconds, but "${step.for}" did not appear.`); });
   }
   if (step.kind === "press") return page().keyboard.press(step.key);
   if (step.kind === "upload") {
     const field = isSelector(step.target) ? page().locator(step.target).first() : page().getByLabel(step.target).and(page().locator("input[type=file]")).or(page().locator("input[type=file]")).first();
     return field.setInputFiles(resolve(root, step.file), limit).catch((error: Error) => { throw new Error(/ENOENT/.test(error.message) ? `could not find the file ${step.file}.` : "could not find the file field."); });
   }
-  const item = await wait(page, step.target, step.kind === "type" || step.kind === "choose", 10);
+  const item = await wait(() => meant(page(), step.target, step.kind === "type" || step.kind === "choose", strict, note), 10);
   if (step.kind === "click") return item.click(limit);
   if (step.kind === "hover") return item.hover(limit);
   if (step.kind === "scroll") return item.scrollIntoViewIfNeeded(limit);
@@ -45,7 +45,7 @@ async function act(step: Step, page: () => Page, root: string): Promise<void> {
 
 // Uses the finished demo the way it was recorded, in a new browser. With online off, everything outside the demo is out of reach.
 async function use(context: BrowserContext, address: string, shot: Shot, root: string, online: boolean): Promise<Tested> {
-  const origin = new URL(address).origin, missed = new Set<string>(), outside = new Set<string>(), errors = new Set<string>();
+  const origin = new URL(address).origin, missed = new Set<string>(), outside = new Set<string>(), errors = new Set<string>(), unsure = new Set<string>();
   const ours = (url: string) => url === origin || url.startsWith(`${origin}/`);
   await context.route(url => /^(https?|wss?):$/.test(url.protocol) && !ours(url.href), route => { outside.add(new URL(route.request().url()).host); return online ? route.continue() : route.abort(); });
   context.on("console", message => { const what = /^Torinao demo: (.+) was not recorded\.$/.exec(message.text())?.[1]; if (what) missed.add(what); });
@@ -56,6 +56,7 @@ async function use(context: BrowserContext, address: string, shot: Shot, root: s
   // The app may open one of its own pages in a new tab.
   const page = () => context.pages().filter(page => ours(page.url())).at(-1) ?? first;
   const why = () => [
+    ...[...unsure].slice(0, 3).map(item => `Perhaps this is why: ${item}`),
     ...(missed.size ? [`The app asked for something that was not recorded: ${[...missed].slice(0, 5).join(", ")}.`] : []),
     ...(errors.size ? [`The page reported: ${[...errors].slice(0, 3).join(" / ")}`] : []),
   ].map(line => `\n  ${line}`).join("");
@@ -66,11 +67,11 @@ async function use(context: BrowserContext, address: string, shot: Shot, root: s
   }
   const steps = shot.steps ?? [];
   for (const [index, step] of steps.entries()) {
-    try { await act(step, page, root); }
+    try { await act(step, page, root, shot.strict, text => unsure.add(`step ${index + 1} (${nameOf(step)}) ${text}`)); }
     catch (error) { throw new DemoBroken(`step ${index + 1} (${nameOf(step)}): ${(await explain(page(), error as Error, shot.redact.length > 0)).split("\nCall log")[0]}${why()}`); }
     await pause(400);
   }
-  return { steps: steps.length, missed: [...missed], outside: online ? [...outside] : [] };
+  return { steps: steps.length, missed: [...missed], outside: online ? [...outside] : [], unsure: [...unsure] };
 }
 
 export async function testDemo(folder: string, base: string, shot: Shot, root: string): Promise<Tested> {

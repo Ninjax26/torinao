@@ -9,6 +9,12 @@
 - **The label of a demo can link to you,** with `demo: { link: ... }` in `shots.yml`. When it is opened, it also says "Made with Torinao", which `credit: false` leaves out.
 - `--at /my-project/` says which folder of a site the demo will be in. A build made for another folder is refused, because the page would stay empty.
 - A GitHub Action for your own workflow: `Ninjax26/torinao/demo@v0`.
+- **A note when a step fits more than one thing on the page,** such as after adding a second "Export" button. Before, the first was clicked without a word. `strict: true` makes it a mistake, in films and when a demo is tried.
+- `record` says which steps are found only by their place on the page, because those go wrong most easily.
+
+### Fixed
+
+- A thing with exactly the name in a step now comes before one that only contains it. With `click: Export`, a button "Export settings" could be clicked instead of a link "Export", even right after recording.
 
 ### Changed
 

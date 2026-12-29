@@ -234,6 +234,11 @@ Another example:
 It is not a screen recording. Torinao photographs each moment and draws the cursor and camera itself, so text
 stays sharp and the film only changes when your app does. `webp` files are usually much smaller than `gif`.
 
+**When a name fits more than one thing,** such as two buttons called Export, the first is used and a note says so. A thing with
+exactly that name comes before one that only contains it. To be sure, give the right one a `data-testid` and use that:
+`click: css=[data-testid="export"]`. With `strict: true`, for one film or at the top of `shots.yml`, such a name is a mistake, and
+nothing is filmed or put online until it is clear.
+
 Without saved `answers`, steps really happen in your app, so use demo data.
 If your app now asks something that was not recorded, a film may use another answer from the same address, and says so. Look at the
 film then, or record it again. Live demos never do this.
@@ -359,6 +364,7 @@ system. Torinao tells you when that changes.
 | `scale` | all | Sharpness, 1 to 4. Default 2 |
 | `localStorage` | all | Values set before the page loads. `{theme}` becomes light or dark |
 | `tolerance` | all | Share of a picture that may differ. Default 0.0002 |
+| `strict` | all, film | `true` stops when the words of a step fit more than one thing on the page. Default `false`: the first is used, with a note |
 | `demo` | live demos | `link`, `text` and `credit` for [the label](#put-the-demo-online) |
 | `name`, `page`, `alt` | shot | File name, path, and description for screen readers |
 | `selector` | shot | Take one part of the page instead of all of it |

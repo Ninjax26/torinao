@@ -17,6 +17,8 @@ export type Shot = {
   answers?: string;
   // The shot is taken after signing in with the steps under login.
   login: boolean;
+  // A step whose words fit more than one thing on the page is a mistake.
+  strict: boolean;
   // With steps, the shot is a short film instead of a picture.
   steps?: Step[];
   format: Format;
@@ -54,8 +56,8 @@ export type Config = {
 // Mistakes in shots.yml are reported in plain words, with the shot they belong to.
 export class ConfigError extends Error {}
 
-const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "answers", "login", "readme", "demo", "shots"];
-const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "answers", "login", "steps", "format", "zoom", "width"];
+const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "answers", "login", "readme", "demo", "strict", "shots"];
+const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "answers", "login", "steps", "strict", "format", "zoom", "width"];
 
 type Raw = Record<string, unknown>;
 const isObject = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -156,6 +158,7 @@ export function parseConfig(source: string): Config {
     login = { page: here(raw.login.page ?? "/", "login: page"), steps: steps(raw.login.steps, "login: step") };
     for (const [i, { kind }] of login.steps.entries()) if (kind === "upload" || kind === "hover" || kind === "scroll") throw new ConfigError(`login: step ${i + 1}: ${kind} is not needed to sign in. Use click, type, choose, press or wait.`);
   }
+  if (raw.strict !== undefined && typeof raw.strict !== "boolean") throw new ConfigError("strict must be true or false.");
   const demo: Config["demo"] = { credit: true };
   if (raw.demo !== undefined) {
     if (!isObject(raw.demo)) throw new ConfigError("demo needs settings, such as link: https://github.com/you/your-app.");
@@ -189,15 +192,16 @@ export function parseConfig(source: string): Config {
     if (item.fullPage && item.selector !== undefined) throw new ConfigError(`${where}: use fullPage or selector, not both.`);
     if (item.devices !== undefined && item.viewport !== undefined) throw new ConfigError(`${where}: use devices or viewport, not both.`);
     const film = item.steps === undefined ? undefined : steps(item.steps, `${where}: step`);
-    for (const key of film ? ["selector", "fullPage"] : ["format", "zoom", "width"]) if (item[key] !== undefined) throw new ConfigError(`${where}: ${key} ${film ? "cannot be used with" : "needs"} steps.`);
+    for (const key of film ? ["selector", "fullPage"] : ["format", "zoom", "width", "strict"]) if (item[key] !== undefined) throw new ConfigError(`${where}: ${key} ${film ? "cannot be used with" : "needs"} steps.`);
     if (item.format !== undefined && item.format !== "gif" && item.format !== "webp") throw new ConfigError(`${where}: format must be gif or webp.`);
+    if (item.strict !== undefined && typeof item.strict !== "boolean") throw new ConfigError(`${where}: strict must be true or false.`);
     if (item.zoom !== undefined && typeof item.zoom !== "boolean") throw new ConfigError(`${where}: zoom must be true or false.`);
     const answers = item.answers !== undefined ? text(item.answers, `${where}: answers`) : raw.answers === undefined ? undefined : text(raw.answers, "answers");
     return {
       name, page, answers,
       // Saved answers usually make signing in unnecessary.
       login: typeof item.login === "boolean" ? item.login : login !== undefined && answers === undefined,
-      steps: film, format: item.format === "webp" ? "webp" : "gif", zoom: item.zoom === true,
+      steps: film, format: item.format === "webp" ? "webp" : "gif", zoom: item.zoom === true, strict: (item.strict ?? raw.strict) === true,
       width: item.width === undefined ? undefined : Math.round(number(item.width, `${where}: width`, 100, 2000)),
       alt: item.alt === undefined ? `${film ? "Demo" : "Screenshot"} of ${name.replace(/[-_]+/g, " ")}` : text(item.alt, `${where}: alt`),
       themes: item.themes === undefined ? defaults.themes : themes(item.themes, `${where}: themes`),

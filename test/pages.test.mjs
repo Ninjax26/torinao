@@ -90,7 +90,13 @@ test("trying a demo says what was missing, and finds a page that stays empty", a
   const attempt = async options => { const { root, config } = await project(options); return makeDemo(root, config, "shop", { out: "demo-site", say: () => {}, check: async (folder, base, shot) => { result = await testDemo(folder, base, shot, root); } }); }; let result;
   await assert.rejects(attempt({ shots: SHOTS.replace("text: Milk", "text: Beer").replace("wait: Saved", "click: Saved") }), error => error instanceof DemoBroken && /step 3/.test(error.message) && /was not recorded: POST \/api\/items/.test(error.message));
   await assert.rejects(attempt({ app: '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="root"></div></body></html>', code: 'throw new Error("no root")' }), /first page stays empty[\s\S]*no root/);
-  await attempt({ code: `fetch("/api/extra").catch(() => {});${CODE}` }); assert.deepEqual(result, { steps: 3, missed: ["GET /api/extra"], outside: [] });
+  await attempt({ code: `fetch("/api/extra").catch(() => {});${CODE}` }); assert.deepEqual(result, { steps: 3, missed: ["GET /api/extra"], outside: [], unsure: [] });
+});
+
+test("strict keeps a demo from being saved when a step could be about something else", async () => {
+  const two = { app: APP.replace("<button", "<button>Add</button><button") }, loose = await project(two), said = cli(loose.root); assert.match(said.text, /step 3 \(wait: Saved\)[\s\S]*Perhaps this is why: step 2 \(click: Add\) fits 2 things/); assert.equal(said.status, 2);
+  const strict = await project({ ...two, shots: "strict: true\n" + SHOTS }), refused = cli(strict.root); assert.equal(refused.status, 2); assert.match(refused.text, /"Add" fits 2 things/); assert.ok(!existsSync(join(strict.root, "demo-site")));
+  const clear = await project({ ...two, app: two.app.replace('id="add"', 'id="add" data-testid="add"'), shots: "strict: true\n" + SHOTS.replace("click: Add", 'click: css=[data-testid="add"]') }), fine = cli(clear.root); assert.equal(fine.status, 0, fine.text);
 });
 
 test("--at refuses a build for another folder, and accepts one that works anywhere", async () => {

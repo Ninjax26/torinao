@@ -10,7 +10,7 @@ import { saveReport } from "./report.js";
 import { startApp } from "./server.js";
 import { current, differs, readTakenOn, writeTakenOn, type TakenOn } from "./taken-on.js";
 
-export type Result = { file: string; steady: boolean; unredacted: string[]; unanswered: string[] } & Change;
+export type Result = { file: string; steady: boolean; unredacted: string[]; unanswered: string[]; unsure: string[] } & Change;
 
 export type Failure = { shot: string; file: string; message: string };
 // Some pictures could not be taken. The others were, and are in results.
@@ -54,7 +54,7 @@ export async function run(config: Config, root: string, { write = true, report =
           if (!browser.isConnected()) break taking;
           continue;
         }
-        const { data, steady, unredacted, unanswered } = taken;
+        const { data, steady, unredacted, unanswered, unsure = [] } = taken;
         const old = await readFile(path).catch(() => null);
         let change: Change;
         if (!shot.steps || !old || old.equals(data)) change = compare(old, data, config.tolerance);
@@ -64,7 +64,7 @@ export async function run(config: Config, root: string, { write = true, report =
         }
         // On a new system every picture is replaced, so the set never mixes two of them.
         if ((write || report) && (change.changed || moved)) fresh.set(variant.file, data);
-        const result = { file, steady, unredacted, unanswered, ...change };
+        const result = { file, steady, unredacted, unanswered, unsure, ...change };
         results.push(result); onResult(result);
       }
       saved = !(moved && failures.length);
