@@ -15,6 +15,7 @@
 ### Fixed
 
 - A thing with exactly the name in a step now comes before one that only contains it. With `click: Export`, a button "Export settings" could be clicked instead of a link "Export", even right after recording.
+- The browser's own questions, such as "Are you sure?", wait for your answer while you record. Before, they were answered with Cancel at once. Films and demo tests press OK.
 
 ### Changed
 

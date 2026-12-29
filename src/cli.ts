@@ -117,7 +117,7 @@ async function main() {
     if (!name) throw new ConfigError("Record your app first, for example: torinao record workspace");
     if (!positionals[1] && recorded.length > 1) throw new ConfigError(`Which recording? For example: torinao demo ${name}\nThere are: ${recorded.join(", ")}`);
     if (values.at !== undefined && !/^\/([\w.~%-]+\/)*$/.test(values.at)) throw new ConfigError("--at is a path with a / on both ends, such as /my-project/.");
-    const online = values.pages ? await pages(dirname(path), path, config, config.shots.find(shot => shot.name === name) ?? config.shots[0]) : null;
+    const online = values.pages ? await pages(dirname(path), path, config, config.shots.find(shot => shot.name === name) ?? config.shots[0], { build: values.build, test: !values["no-test"] }) : null;
     const { folder, base } = await makeDemo(dirname(path), config, name, { build: values.build, out: values.out, at: values.at, say, check: values["no-test"] ? undefined : (folder, base, shot) => tryDemo(folder, base, shot, values.at !== undefined) });
     await online?.write(say);
     // On GitHub and in scripts nobody is there to look at it.

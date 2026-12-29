@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -30,11 +30,11 @@ async function project({ shots = SHOTS, app = APP, code = CODE, origin = "https:
   const path = join(root, "shots.yml"), config = await loadConfig(path);
   return { root, path, config, shot: config.shots[0] };
 }
-const cli = (root, ...args) => { const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "demo", ...args], { cwd: root, encoding: "utf8", env: { ...process.env, CI: "1" } }); return { status, text: stdout + stderr }; };
+const cli = (root, ...args) => cliWith({}, root, ...args), cliWith = (env, root, ...args) => { const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, "demo", ...args], { cwd: root, encoding: "utf8", timeout: 90_000, env: { ...process.env, CI: "1", ...env } }); return { status, text: stdout + stderr }; };
 
 test("a repository and its Pages address are read from the remote", () => {
-  for (const remote of ["https://github.com/Ada/Tea.git", "git@github.com:Ada/Tea.git", "ssh://git@github.com/Ada/Tea", "https://token@github.com/Ada/Tea/"]) assert.deepEqual(repositoryOf(remote), { owner: "Ada", name: "Tea" });
-  for (const remote of ["", "https://gitlab.com/ada/tea.git", "https://github.com.evil.test/ada/tea", "/srv/tea.git"]) assert.equal(repositoryOf(remote), null);
+  for (const remote of ["https://github.com/Ada/Tea.git", "git@github.com:Ada/Tea.git", "ssh://git@github.com/Ada/Tea", "https://token@github.com/Ada/Tea/", "git@github.com-work:Ada/Tea.git"]) assert.deepEqual(repositoryOf(remote), { owner: "Ada", name: "Tea" });
+  for (const remote of ["", "https://gitlab.com/ada/tea.git", "https://github.com.evil.test/ada/tea", "git@github.com.evil.test:ada/tea", "/srv/tea.git"]) assert.equal(repositoryOf(remote), null);
   assert.equal(addressOf({ owner: "Ada", name: "Tea" }), "https://ada.github.io/Tea/"); assert.equal(addressOf({ owner: "Ada", name: "Ada.github.io" }), "https://ada.github.io/");
 });
 
@@ -62,9 +62,23 @@ test("--pages writes a workflow, a button and a link, once, and publishes nothin
   const readme = await readFile(join(root, "README.md"), "utf8"); assert.match(readme, /^# Tea\n\nSells tea\.\n\n<a href="https:\/\/ada\.github\.io\/tea\/"><img alt="Try the live demo" src="docs\/shots\/live-demo\.svg" height="40"><\/a>\n\n## Use/);
   assert.ok(existsSync(join(root, "docs/shots/live-demo.svg")));
   const shots = await readFile(join(root, "shots.yml"), "utf8"); assert.match(shots, /^# My pictures/); assert.equal(parseConfig(shots).demo.link, "https://github.com/Ada/tea");
-  await writeFile(join(root, ".github/workflows/torinao-demo.yml"), text + "# mine\n");
-  const again = cli(root, "--pages"); assert.equal(again.status, 0, again.text); assert.match(again.text, /already there/);
+  await writeFile(join(root, ".github/workflows/torinao-demo.yml"), text + "# mine\n"); await writeFile(join(root, "shots.yml"), shots.replace("demo:", "  - name: other\n    answers: .torinao/shop.json\ndemo:"));
+  const other = cli(root, "other", "--pages"); assert.equal(other.status, 2); assert.match(other.text, /already puts "shop" online/);
+  const again = cli(root, "shop", "--pages"); assert.equal(again.status, 0, again.text); assert.match(again.text, /already there/);
   assert.equal(await readFile(join(root, "README.md"), "utf8"), readme); assert.match(await readFile(join(root, ".github/workflows/torinao-demo.yml"), "utf8"), /# mine/);
+});
+
+test("a folder given with --build is used on GitHub as well", async () => {
+  const made = await project(), { root } = made; await rename(join(root, "dist"), join(root, "custom output"));
+  const first = cli(root, "--pages", "--build", "custom output"); assert.equal(first.status, 0, first.text); assert.match(first.text, /demo shop --at \/tea\/ --build "custom output"/);
+  const step = () => readFile(join(root, ".github/workflows/torinao-demo.yml"), "utf8").then(text => parse(text).jobs.build.steps.at(-1).with);
+  assert.equal((await step()).build, "custom output");
+  // What GitHub runs then: the same command, with what the workflow hands to it.
+  const there = await step(), run = cli(root, there.name, "--at", "/", "--out", "online", "--build", there.build); assert.equal(run.status, 0, run.text);
+  assert.equal(cli(root, "--pages", "--build", "./custom output/").status, 0);
+  const other = cli(root, "--pages", "--build", "elsewhere"); assert.equal(other.status, 2); assert.match(other.text, /does not use the folder elsewhere/);
+  await assert.rejects(pages(root, made.path, made.config, made.shot, { build: tmpdir() }), /outside this project/);
+  const plain = await project(); assert.match(cli(plain.root, "--pages", "--no-test").text, /GitHub always tries it/); assert.equal(parse(await readFile(join(plain.root, ".github/workflows/torinao-demo.yml"), "utf8")).jobs.build.steps.at(-1).with.build, undefined);
 });
 
 test("--pages never replaces another site, and changes nothing when it cannot work", async () => {
@@ -84,6 +98,12 @@ test("a demo that does not work does not replace the one that does", async () =>
   const failed = cli(root); assert.equal(failed.status, 2); assert.match(failed.text, /step 2 \(click: Add\): could not find "Add"[\s\S]*Store/);
   assert.equal(await readFile(join(root, "demo-site/index.html"), "utf8"), before);
   const forced = cli(root, "--no-test"); assert.equal(forced.status, 0, forced.text); assert.match(await readFile(join(root, "demo-site/index.html"), "utf8"), /New shop/);
+});
+
+test("the command ends when the browser does not start", async () => {
+  const { root } = await project(), here = cliWith({ TORINAO_CHANNEL: "no-such-browser" }, root); assert.equal(here.status, 0, here.text); assert.match(here.text, /could not be tried here/); assert.ok(existsSync(join(root, "demo-site/index.html")));
+  // Before it goes online, a demo has to be tried.
+  assert.equal(cliWith({ TORINAO_CHANNEL: "no-such-browser" }, root, "--at", "/").status, 2);
 });
 
 test("trying a demo says what was missing, and finds a page that stays empty", async () => {
@@ -117,4 +137,12 @@ test("the label links to the owner, and the credit can be left out", async () =>
   assert.deepEqual(await links(""), [ours]); assert.deepEqual(await links("demo: { link: https://github.com/ada/tea }\n"), ["Source code https://github.com/ada/tea noopener", ours]);
   assert.deepEqual(await links('demo: { link: "https://tea.example/?a=1&b=<x>", text: "Buy <b>tea</b>", credit: false }\n'), ["Buy <b>tea</b> https://tea.example/?a=1&b=<x> noopener"]);
   for (const [demo, why] of [["demo: { link: 'javascript:alert(1)' }", /http/], ["demo: { text: Hi }", /needs a link/], ["demo: { link: https://a.test, text: 'a text that is much too long for it' }", /30 characters/], ["demo: { credit: 1 }", /true or false/], ["demo: { url: x }", /unknown setting/]]) assert.throws(() => parseConfig(SHOTS + demo), why);
+});
+
+test("--pages preserves a custom build folder for CI", async () => {
+  const { root } = await project({ app: APP.replace("/assets", "/tea/assets") });
+  await rename(join(root, "dist"), join(root, "custom output"));
+  const first = cli(root, "--pages", "--build", "custom output", "--no-test"); assert.equal(first.status, 0, first.text);
+  const { jobs } = parse(await readFile(join(root, ".github/workflows/torinao-demo.yml"), "utf8")); assert.equal(jobs.build.steps.at(-1).with.build, "custom output");
+  const second = cli(root, "--at", "/tea/", "--build", jobs.build.steps.at(-1).with.build, "--out", "ci-demo", "--no-test"); assert.equal(second.status, 0, second.text);
 });

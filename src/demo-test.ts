@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "playwright";
-import { launch } from "./browser.js";
+import { launch, sayYes } from "./browser.js";
 import { variants, type Shot, type Step } from "./config.js";
 import { serveDemo } from "./demo.js";
 import { explain, find, isSelector, meant, nameOf } from "./record.js";
@@ -50,6 +50,7 @@ async function use(context: BrowserContext, address: string, shot: Shot, root: s
   await context.route(url => /^(https?|wss?):$/.test(url.protocol) && !ours(url.href), route => { outside.add(new URL(route.request().url()).host); return online ? route.continue() : route.abort(); });
   context.on("console", message => { const what = /^Torinao demo: (.+) was not recorded\.$/.exec(message.text())?.[1]; if (what) missed.add(what); });
   context.on("weberror", error => { errors.add(error.error().message.split("\n")[0].slice(0, 200)); });
+  context.on("dialog", sayYes);
   // The demo's own label is not part of the app.
   await context.addInitScript(() => { const sheet = new CSSStyleSheet(); sheet.replaceSync("torinao-demo{display:none!important}"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; });
   const first = await context.newPage();
@@ -75,7 +76,8 @@ async function use(context: BrowserContext, address: string, shot: Shot, root: s
 }
 
 export async function testDemo(folder: string, base: string, shot: Shot, root: string): Promise<Tested> {
-  const site = await serveDemo(folder, base), browser = await launch();
+  // The browser comes first: if it does not start, no server is left that keeps the command from ending.
+  const browser = await launch(), site = await serveDemo(folder, base).catch(async error => { await browser.close(); throw error; });
   const { size, device, theme } = variants(shot)[0];
   const run = async (online: boolean) => {
     const context = await browser.newContext({ viewport: size, hasTouch: device === "phone", colorScheme: theme, locale: "en-US" }), others: string[] = [];

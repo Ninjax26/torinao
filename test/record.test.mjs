@@ -236,6 +236,7 @@ test("recording a filter clear keeps the empty type step and intentional whitesp
     exposeBinding: async (_name, binding) => { hear = message => binding(null, message); },
     addInitScript: async () => {}, on: () => {},
     storageState: async () => ({ cookies: [], origins: [] }),
+    newCDPSession: async () => ({ on: () => {}, send: async () => {} }),
   };
   const page = { context: () => context, url: () => "http://localhost:3000/", on: () => {}, once: () => {}, reload: async () => {}, evaluate: async () => [] };
   const session = await Session.open(page); await session.start();
