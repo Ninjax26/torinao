@@ -111,7 +111,7 @@ npx torinao demo workspace
 ```
 
 This copies your built app into `demo-site` with the recorded data. In an interactive terminal, open the printed
-local URL to try it. In CI or with redirected output, the command only builds the folder.
+local URL to try it. In CI or with redirected output, the command only makes and tries it.
 
 Making the demo again keeps the old one if something fails. If you changed or added something in that folder, Torinao does not
 replace it. Delete the folder, or use another one with `--out demo-site-new`. The same goes for a demo from before 0.7.0.
@@ -126,6 +126,8 @@ replace it. Delete the folder, or use another one with `--out demo-site-new`. Th
 It is your real app and not a video: people click, type and scroll by themselves. The recording answers instead of your
 server, so there is **no signup, no server to run and no AI bill**.
 
+- **It is tried before you see it.** Torinao opens the finished demo in a new browser, with your server out of reach, and
+  repeats what you recorded. If a step does not work, the message says which one, and the demo you had stays as it is. Leave this out with `--no-test`.
 - **Only what you recorded works.** Someone who asks for anything else is told so, and is shown the nearest thing that was
   recorded. They never get the answer to a different question. So record a few good examples, not just one.
 - **It follows the visitor.** A new item shows up after they add it, and not before. If they do things in another order than
@@ -134,9 +136,40 @@ server, so there is **no signup, no server to run and no AI bill**.
 - **Everything in it is public**, including pictures and PDFs from the recording. Torinao lists them when it makes the demo.
   Record with sample data.
 
-**Put it online:** upload `demo-site` to any host for static sites, such as Netlify, Cloudflare Pages or GitHub Pages. GitHub
-Pages puts a project in a folder, so build for that folder first, for example `npm run build -- --base /my-project/` with
-Vite. Use another address than your real app.
+### Put the demo online
+
+```sh
+npx torinao demo workspace --pages
+```
+
+This sets up GitHub Pages. It writes `.github/workflows/torinao-demo.yml`, puts a **Try the live demo** button in your
+README, and tells you the address. Nothing is online until you commit and push. From then on, every push builds your app, makes
+the demo again, tries it, and puts it online only if it works.
+
+- **Once, by hand:** on GitHub, open Settings, then Pages, and choose "GitHub Actions" as the source. With a free plan,
+  Pages needs a public repository, and the demo is public in any case.
+- **The recording has to be in the repository,** so read `.torinao/workspace.json` before you commit it.
+- **Your app lives in a folder there,** such as `/my-project/`. The workflow tells Vite, Astro, Next.js with a `.js` or `.mjs`
+  config, SvelteKit, Angular and Create React App. A router often has to know it as well, such as
+  `<BrowserRouter basename={import.meta.env.BASE_URL}>`. If something is off, the demo is not put online and the job says why.
+  An app with links such as `/about` written by hand works only at the top of an address: on your own domain, or on another host.
+- **Values from a `.env` file** that the build needs go into the build step of the workflow. They end up in the demo, so never
+  put a secret there.
+- **Already a site on Pages?** A repository has only one, so `--pages` stops. Put the demo in a folder of that site, before it is
+  uploaded: `npx torinao demo workspace --out site/demo --at /my-project/demo/`
+
+**Somewhere else:** upload `demo-site` to any host for static sites, such as Netlify or Cloudflare Pages. If the demo will be in a
+folder there, build for that folder first, for example `npm run build -- --base /my-project/` with Vite, and add `--at /my-project/`.
+Use another address than your real app.
+
+**The label at the bottom** can lead visitors on to you. `--pages` adds a link to your repository:
+
+```yaml
+demo:
+  link: https://github.com/you/my-project
+  text: Source code     # 30 characters or less
+  credit: false         # leaves out "Made with Torinao"
+```
 
 It works for apps that build to plain files, as most React, Vue, Svelte and Angular apps do. See [the limits](#what-it-cannot-do-yet).
 
@@ -326,6 +359,7 @@ system. Torinao tells you when that changes.
 | `scale` | all | Sharpness, 1 to 4. Default 2 |
 | `localStorage` | all | Values set before the page loads. `{theme}` becomes light or dark |
 | `tolerance` | all | Share of a picture that may differ. Default 0.0002 |
+| `demo` | live demos | `link`, `text` and `credit` for [the label](#put-the-demo-online) |
 | `name`, `page`, `alt` | shot | File name, path, and description for screen readers |
 | `selector` | shot | Take one part of the page instead of all of it |
 | `fullPage` | shot | Take the whole page, not only the first screen |

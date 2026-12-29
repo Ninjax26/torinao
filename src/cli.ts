@@ -5,11 +5,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureBrowser, INSTALL } from "./browser.js";
 import { cleanFiles } from "./again.js";
-import { ConfigError, fileNames, loadConfig } from "./config.js";
+import { ConfigError, fileNames, loadConfig, type Shot } from "./config.js";
 import { makeDemo, serveDemo } from "./demo.js";
+import { DemoBroken, testDemo } from "./demo-test.js";
 import { init } from "./init.js";
 import { makeMp4 } from "./mp4.js";
 import { didYouMean } from "./near.js";
+import { pages } from "./pages.js";
 import { updateReadme } from "./readme.js";
 import { recordingChrome } from "./window.js";
 import { recordShot } from "./record-command.js";
@@ -46,7 +48,10 @@ For record:
 
 For demo:
   --build <folder>      Your built app, if torinao does not find it
-  --out <folder>        Where to put the demo (default: demo-site)`;
+  --out <folder>        Where to put the demo (default: demo-site)
+  --pages               Also set up GitHub Pages, so that the demo is online and made again on every push
+  --at <path>           Where it will be on the site, such as /my-project/
+  --no-test             Do not try the demo after making it`;
 
 const COMMANDS = ["init", "record", "demo", "mp4", "clean", "run", "check"];
 const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
@@ -55,8 +60,26 @@ function line(result: Result) {
   return `  ${reasons[result.reason].padEnd(15)} ${result.file}${share}${result.steady ? "" : "  (never stopped moving; try hide)"}${result.unredacted.map(item => `\n  WARNING: redact "${item}" matched nothing, so nothing was covered`).join("")}${result.unanswered.slice(0, 5).map(item => `\n  Note: ${item} is not among the saved answers. If something is missing, record again`).join("")}`;
 }
 
+// Uses the demo once the way it was recorded. When it will be published, that has to work.
+async function tryDemo(folder: string, base: string, shot: Shot, must: boolean) {
+  const say = (text: string) => console.log(`  ${text}`);
+  try {
+    await ensureBrowser(say);
+    say("Trying the demo with everything else switched off.");
+    const { steps, missed, outside } = await testDemo(folder, base, shot, process.cwd());
+    say(`It works${steps ? `: ${steps} of ${steps} steps, without a server` : ". The recording has no steps to try"}.`);
+    if (outside.length) say(`It still loads something from ${[...new Set(outside)].join(", ")}, and does not work without that.`);
+    if (missed.length) say(`Not recorded, but asked for: ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? ` and ${missed.length - 5} more` : ""}. If something is missing in the demo, record again.`);
+    console.log();
+  } catch (error) {
+    if (error instanceof DemoBroken) throw new ConfigError(`The demo does not work yet, so nothing was changed: ${error.message}\n\nChange that step in shots.yml, or record again. ${base === "/" ? "" : `If the app shows a "not found" page, tell its router that it lives at ${base}: basename in React Router, createWebHistory("${base}") in Vue. An app with links such as /about written by hand works only at the top of an address, for example on Netlify, Cloudflare Pages or your own domain. `}To make the demo anyway, add --no-test.`);
+    if (must) throw error;
+    say(`The demo could not be tried here: ${(error as Error).message.split("\n")[0]}\n`);
+  }
+}
+
 async function main() {
-  const options = { build: { type: "string" }, out: { type: "string", default: "demo-site" }, from: { type: "string" }, start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } } as const;
+  const options = { build: { type: "string" }, out: { type: "string", default: "demo-site" }, from: { type: "string" }, start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, pages: { type: "boolean" }, at: { type: "string" }, "no-test": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } } as const;
   const { values, positionals } = (() => {
     try { return parseArgs({ allowPositionals: true, options }); } catch (error) {
       const unknown = /^Unknown option '(-[^']*)'/.exec((error as Error).message)?.[1]; if (!unknown) throw error;
@@ -90,11 +113,14 @@ async function main() {
     const recorded = config.shots.filter(shot => shot.answers).map(({ name }) => name), name = positionals[1] ?? recorded[0];
     if (!name) throw new ConfigError("Record your app first, for example: torinao record workspace");
     if (!positionals[1] && recorded.length > 1) throw new ConfigError(`Which recording? For example: torinao demo ${name}\nThere are: ${recorded.join(", ")}`);
-    const { folder, base } = await makeDemo(dirname(path), config, name, { build: values.build, out: values.out, say });
+    if (values.at !== undefined && !/^\/([\w.~%-]+\/)*$/.test(values.at)) throw new ConfigError("--at is a path with a / on both ends, such as /my-project/.");
+    const online = values.pages ? await pages(dirname(path), path, config, config.shots.find(shot => shot.name === name) ?? config.shots[0]) : null;
+    const { folder, base } = await makeDemo(dirname(path), config, name, { build: values.build, out: values.out, at: values.at, say, check: values["no-test"] ? undefined : (folder, base, shot) => tryDemo(folder, base, shot, values.at !== undefined) });
+    await online?.write(say);
     // On GitHub and in scripts nobody is there to look at it.
     if (process.env.CI || !process.stdout.isTTY) return;
     const { url } = await serveDemo(folder, base);
-    return console.log(`\nTry it at ${url}\nPress Ctrl+C to stop. To put it online, upload that folder to any host for static sites.\nIf you do not want it in git, add ${values.out} to .gitignore.`);
+    return console.log(`\nTry it at ${url}\nPress Ctrl+C to stop.${online ? "" : " To put it online, upload that folder to any host for static sites, or use --pages for GitHub Pages."}\nIf you do not want it in git, add ${values.out} to .gitignore.`);
   }
   if (command === "clean") return await cleanFiles(dirname(path), config, positionals[1], say);
   if (command === "mp4") {

@@ -14,7 +14,8 @@ export type Move =
 
 const SELECTOR = /^([.#[]|css=)/;
 const FIELDS = "input:not([type=button],[type=submit],[type=hidden]),textarea,select,[contenteditable],[role=textbox],[role=combobox],[role=searchbox]";
-const describe = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
+export const isSelector = (target: string) => SELECTOR.test(target);
+export const nameOf = (step: Step) => `${step.kind}: ${step.kind === "wait" ? step.for : step.kind === "press" ? step.key : step.target}`;
 
 export class NotFound extends Error { constructor(readonly target: string, readonly field: boolean) { super(`could not find "${target}" on the page.`); } }
 // Adds what the page has instead, so that a renamed button is quick to put right. With redact, names that are covered in
@@ -165,7 +166,7 @@ export async function record(stage: Stage, shot: Shot, { size }: Variant): Promi
         await nextMoment();
         await after(900);
       }
-    } catch (error) { throw new Error(`step ${index + 1} (${describe(step)}): ${await explain(page, error as Error, shot.redact.length > 0)}`); }
+    } catch (error) { throw new Error(`step ${index + 1} (${nameOf(step)}): ${await explain(page, error as Error, shot.redact.length > 0)}`); }
   }
   moves.push({ kind: "hold", scene: scenes.length - 1, ms: 1600 });
   return { scenes, moves, steady };

@@ -1,6 +1,6 @@
 {
   "name": "torinao",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Films your web app again every time the design changes, and updates your README. Turns a recording into a live demo without a server.",
   "type": "module",
   "bin": {

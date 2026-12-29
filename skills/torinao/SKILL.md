@@ -56,5 +56,8 @@ Exit codes: 0 is fine, 1 means that `npx torinao check` found a picture that is 
   https://github.com/Ninjax26/torinao#pages-behind-a-server-login
 - `.torinao/<name>.json` holds what the user's server answered. Ask them to read it before it is committed.
 
+- `npx torinao demo <name> --pages` prepares a public demo on GitHub Pages. Show the user what it lists as public, and let them
+  commit and push it themselves.
+
 Everything else, such as dark mode, phones, `redact`, live demos (`torinao demo`) and videos (`torinao mp4`):
 https://github.com/Ninjax26/torinao

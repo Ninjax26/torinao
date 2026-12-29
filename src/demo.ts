@@ -6,20 +6,23 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { cleanAgain } from "./again.js";
 import { loadAnswers } from "./answers.js";
 import { Cleaner } from "./clean.js";
-import { ConfigError, type Config } from "./config.js";
+import { ConfigError, type Config, type Shot } from "./config.js";
 import { didYouMean } from "./near.js";
 import { demoPage, type Database, type DemoData } from "./demo-page.js";
 import { fakeSockets, matcher } from "./sockets.js";
 
 const SCRIPT = "torinao-demo.js", FILES = "torinao-demo", MARK = "Made by torinao demo.", MANIFEST = "torinao-demo-manifest.json";
 const ENDS: Record<string, string> = { "application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg", "audio/mpeg": ".mp3", "video/mp4": ".mp4" };
+export const BASES = "Tell your build tool: base in Vite and Astro, basePath in Next.js, paths.base in SvelteKit, --base-href in Angular.";
 const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 
 async function list(folder: string): Promise<string[]> {
   return (await readdir(folder, { recursive: true, withFileTypes: true })).filter(item => item.isFile()).map(item => relative(folder, join(item.parentPath, item.name)).split(sep).join("/"));
 }
 // Where the app expects to live, such as / or /my-project/. Read from how its pages ask for their own files.
-export function baseOf(html: string, files: string[]): string {
+export const baseOf = (html: string, files: string[]): string => toldBase(html, files) ?? "/";
+// null when the page does not say, because it asks for no files.
+function toldBase(html: string, files: string[]): string | null {
   // Angular says it once for the whole page.
   const told = /<base\b[^>]*?\bhref=["'](\/[^"']*)["']/i.exec(html)?.[1]; if (told) return told.replace(/[^/]*$/, "");
   for (const [, address] of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/g)) {
@@ -27,7 +30,7 @@ export function baseOf(html: string, files: string[]): string {
     const path = address.split(/[?#]/)[0], file = files.filter(name => path === name || path.endsWith("/" + name)).sort((a, b) => b.length - a.length)[0];
     if (file && /\.(m?js|css)$/.test(file)) return path.slice(0, path.length - file.length) || "./";
   }
-  return "/";
+  return null;
 }
 
 // Where build tools usually put the finished app.
@@ -68,7 +71,7 @@ async function replaceable(folder: string, out: string) {
 }
 
 // Makes a copy of the built app that answers itself from a recording, so it needs no server.
-export async function makeDemo(root: string, config: Config, name: string, { build, out, say }: { build?: string; out: string; say: (text: string) => void }): Promise<{ folder: string; base: string }> {
+export async function makeDemo(root: string, config: Config, name: string, { build, out, at, say, check }: { build?: string; out: string; at?: string; say: (text: string) => void; check?: (folder: string, base: string, shot: Shot) => Promise<void> }): Promise<{ folder: string; base: string }> {
   const shot = config.shots.find(shot => shot.name === name);
   if (!shot) throw new ConfigError(`shots.yml has no shot called "${name}".${didYouMean(name, config.shots.map(({ name }) => name))} Record it first: torinao record ${name}`);
   if (!shot.answers) throw new ConfigError(`"${name}" has no saved answers or browser state. A film alone cannot make a demo. For an app that loads data, run torinao record with a new name and trigger the request while recording. For a fully static app, serve its built files directly.`);
@@ -92,7 +95,9 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
     } });
     if (await info(join(next, MANIFEST))) throw new ConfigError(`The build contains ${MANIFEST}, which is reserved for Torinao's file inventory.`);
     const lines: string[] = [];
-    const base = await buildDemo(next, config, shot, saved, root, place, folder, text => lines.push(text));
+    const base = await buildDemo(next, config, shot, saved, root, place, folder, text => lines.push(text), at);
+    // A demo that does not work never takes the place of one that does.
+    await check?.(next, base, shot);
     await writeFile(join(next, MANIFEST), await inventory(next), { flag: "wx" });
 
     // Move the old folder only after the new one is ready. Check it again in case the user
@@ -119,8 +124,11 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
   }
 }
 
-async function buildDemo(folder: string, config: Config, shot: Config["shots"][number], saved: Awaited<ReturnType<typeof loadAnswers>>, root: string, place: string, destination: string, say: (text: string) => void): Promise<string> {
-  const built = await list(folder), pages = built.filter(file => file.endsWith(".html")), base = baseOf(await readFile(join(folder, "index.html"), "utf8"), built);
+async function buildDemo(folder: string, config: Config, shot: Config["shots"][number], saved: Awaited<ReturnType<typeof loadAnswers>>, root: string, place: string, destination: string, say: (text: string) => void, at?: string): Promise<string> {
+  const built = await list(folder), pages = built.filter(file => file.endsWith(".html")), own = toldBase(await readFile(join(folder, "index.html"), "utf8"), built) ?? at ?? "/";
+  if (at && own.startsWith("/") && own !== at) throw new ConfigError(`The demo will be at ${at}, but your build expects to live at ${own}, so the page would stay empty. ${BASES}`);
+  // A build that works in any folder is tried in the one where it will be.
+  const base = at && !own.startsWith("/") ? at : own;
 
   const files: { file: string; bytes: number; from: string }[] = [], seen = new Map<string, string>();
   const answers: DemoData["answers"] = [];
@@ -137,12 +145,12 @@ async function buildDemo(folder: string, config: Config, shot: Config["shots"][n
   }
   // shots.yml may be private, but the demo is not.
   const cleaner = new Cleaner(), settings = Object.entries(config.localStorage).map(([key, value]): [string, string] => [key, cleaner.sweep(String(cleaner.value(value, key)))]), left = settings.filter(([key, value]) => value !== config.localStorage[key]).map(([key]) => key);
-  const { about: _, databases, ...rest } = saved, data: DemoData = { ...rest, databases: databases as Database[] | undefined, answers, settings, page: shot.page, built };
+  const { about: _, databases, ...rest } = saved, data: DemoData = { ...rest, databases: databases as Database[] | undefined, answers, settings, page: shot.page, built, credit: config.demo.credit, ...(config.demo.link ? { link: { href: config.demo.link, text: config.demo.text! } } : {}) };
   await writeFile(join(folder, SCRIPT), `// ${MARK} It answers the app from a recording, so nothing is sent anywhere.\n(${demoPage})(JSON.parse(${JSON.stringify(JSON.stringify(data))}), ${matcher}, ${fakeSockets});\n`);
 
   // Even if something above missed a request or a form, the browser would not let it out.
   for (const page of pages) {
-    const up = base.startsWith("/") ? base : "../".repeat(page.split("/").length - 1) || "./";
+    const up = own.startsWith("/") ? own : "../".repeat(page.split("/").length - 1) || "./";
     const head = `<meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob:; form-action 'self'"><script charset="utf-8" src="${up}${SCRIPT}"></script>`;
     const html = await readFile(join(folder, page), "utf8"), next = /<head(\s[^>]*)?>/i.test(html) ? html.replace(/<head(\s[^>]*)?>/i, all => all + head) : html.replace(/^(\s*<!doctype[^>]*>)?(\s*<html\b[^>]*>)?/i, all => all + head);
     await writeFile(join(folder, page), next);
@@ -164,7 +172,7 @@ async function buildDemo(folder: string, config: Config, shot: Config["shots"][n
   for (const { file, bytes, from } of files.slice(0, 12)) say(`    FILE anyone can download: ${file}  ${size(bytes)}  (from ${from})`);
   if (files.length > 12) say(`    and ${files.length - 12} more files in ${FILES}`);
   say("  Names, messages and documents are what you saw while recording. If any of it is private, record again with sample data.");
-  if (base !== "/" && base !== "./") say(`\n  Your build expects to live at ${base}, so put it there.`);
+  if (!at && own !== "/" && own !== "./") say(`\n  Your build expects to live at ${own}, so put it there.`);
   return base;
 }
 

@@ -7,11 +7,11 @@ import { ConfigError, parseConfig, variants, type Theme } from "./config.js";
 import { openStage } from "./stage.js";
 import { startApp } from "./server.js";
 
-const ACTION = "Ninjax26/torinao", VERSION = "v0";
+export const ACTION = "Ninjax26/torinao", VERSION = "v0";
 type Manager = "npm" | "pnpm" | "yarn" | "bun";
 export type Project = { name: string; manager: Manager; start?: string; port?: number; hide: string[] };
 
-const git = (root: string, ...args: string[]) => new Promise<string>(resolve => execFile("git", args, { cwd: root }, (error, out) => resolve(error ? "" : out.trim())));
+export const git = (root: string, ...args: string[]) => new Promise<string>(resolve => execFile("git", args, { cwd: root }, (error, out) => resolve(error ? "" : out.trim())));
 
 // What can be read from the project without running anything.
 export async function look(root: string): Promise<Project> {
@@ -50,7 +50,7 @@ export async function visit(url: string, hide: string[]): Promise<Seen> {
   } finally { await browser.close(); }
 }
 
-const quote = (value: string) => /^[\w./:-][\w ./:-]*$/.test(value) && !/: |:$|^\W*$|^[-\d.]+$/.test(value) ? value : JSON.stringify(value);
+export const quote = (value: string) => /^[\w./:-][\w ./:-]*$/.test(value) && !/: |:$|^\W*$|^[-\d.]+$/.test(value) ? value : JSON.stringify(value);
 export const nameFor = (page: string) => page.replace(/%[0-9a-f]{2}/gi, "-").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "page";
 
 export function shotsFile({ name, start, hide }: Project, url: string, { themes, pages }: Seen, readme = "README.md"): string {
@@ -77,8 +77,7 @@ export function titleOf(readme: string | null): string | null {
 }
 
 // Puts the marker below the title and its first paragraph.
-export function markReadme(source: string | null, name: string): string {
-  const marker = "<!-- torinao:home -->\n<!-- /torinao -->";
+export function markReadme(source: string | null, name: string, marker = "<!-- torinao:home -->\n<!-- /torinao -->"): string {
   if (source === null) return `# ${name}\n\n${marker}\n`;
   const line = source.includes("\r\n") ? "\r\n" : "\n", lines = source.split(/\r?\n/);
   // A title can also be a line with ==== under it.
@@ -95,9 +94,27 @@ export function markReadme(source: string | null, name: string): string {
   return [...before, ...(before.length ? [""] : []), ...marker.split("\n"), ...(after.length ? ["", ...after] : [""])].join(line);
 }
 
-export function workflowFile(manager: Manager, branch: string, { lock, node, berry, pack }: { lock: boolean; node: boolean; berry: boolean; pack: boolean }): string {
+type Setup = { lock: boolean; node: boolean; berry: boolean; pack: boolean };
+// The steps before anything of the project can run on GitHub.
+export function prepare(manager: Manager, { lock, node, berry, pack }: Setup): string {
   const install = { npm: lock ? "npm ci" : "npm install", pnpm: "pnpm install --frozen-lockfile", yarn: berry ? "yarn install --immutable" : "yarn install --frozen-lockfile", bun: "bun install --frozen-lockfile" }[manager];
   const setup = manager === "pnpm" ? "      - uses: pnpm/action-setup@v6\n" + (pack ? "" : "        with: { version: latest }\n") : manager === "bun" ? "      - uses: oven-sh/setup-bun@v2\n" : "";
+  return `${setup}      - uses: actions/setup-node@v7
+        with: { ${node ? "node-version-file: .nvmrc" : "node-version: 22"} }
+${berry ? "      - run: corepack enable\n" : ""}      - run: ${install}`;
+}
+export const setupOf = async (root: string, manager: Manager): Promise<Setup> => ({
+  lock: existsSync(join(root, "package-lock.json")), node: existsSync(join(root, ".nvmrc")), berry: manager === "yarn" && existsSync(join(root, ".yarnrc.yml")),
+  pack: /"packageManager"\s*:/.test(await readFile(join(root, "package.json"), "utf8").catch(() => "")),
+});
+export const mainBranch = async (root: string) => (await git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")).replace(/^origin\//, "") || await git(root, "branch", "--show-current") || "main";
+export async function readmeOf(root: string): Promise<string> {
+  // Use the spelling on disk even on a case-insensitive Mac/Windows: GitHub CI is case-sensitive.
+  const names = ["README.md", "readme.md", "Readme.md"], entries = await readdir(root);
+  return names.find(name => entries.includes(name)) ?? entries.find(name => name.toLowerCase() === "readme.md") ?? names[0];
+}
+
+export function workflowFile(manager: Manager, branch: string, setup: Setup): string {
   return `# Retakes the pictures in shots.yml. Made by torinao init.
 name: Torinao
 on:
@@ -118,9 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-${setup}      - uses: actions/setup-node@v7
-        with: { ${node ? "node-version-file: .nvmrc" : "node-version: 22"} }
-${berry ? "      - run: corepack enable\n" : ""}      - run: ${install}
+${prepare(manager, setup)}
       - uses: ${ACTION}@${VERSION}
 
   # Can write, so it never runs your app. It also runs when a picture could not be taken, to say so.
@@ -155,9 +170,7 @@ export async function init(root: string, options: { start?: string; url?: string
   } finally { await app.stop(); }
   say(seen.themes.length > 1 ? "It has a light and a dark look, so both are taken." : "Light and dark look the same, so one picture is enough.");
 
-  // Use the spelling on disk even on a case-insensitive Mac/Windows: GitHub CI is case-sensitive.
-  const names = ["README.md", "readme.md", "Readme.md"], entries = await readdir(root);
-  const path = join(root, names.find(name => entries.includes(name)) ?? entries.find(name => name.toLowerCase() === "readme.md") ?? names[0]);
+  const path = join(root, await readmeOf(root));
   const readme = await readFile(path, "utf8").catch(() => null);
   project.name = titleOf(readme) ?? project.name;
   await writeFile(join(root, "shots.yml"), shotsFile(project, app.url, seen, basename(path)), { flag: "wx" });
@@ -170,12 +183,8 @@ export async function init(root: string, options: { start?: string; url?: string
   if (!top) return say("This folder is not a git repository, so the GitHub Action was left out.");
   if (await realpath(top) !== await realpath(root)) return say("This is a folder inside a bigger repository, so the GitHub Action was left out. See the README to add it by hand.");
   if (existsSync(file)) return;
-  const branch = (await git(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")).replace(/^origin\//, "") || await git(root, "branch", "--show-current") || "main";
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, workflowFile(project.manager, branch, {
-    lock: existsSync(join(root, "package-lock.json")), node: existsSync(join(root, ".nvmrc")), berry: project.manager === "yarn" && existsSync(join(root, ".yarnrc.yml")),
-    pack: /"packageManager"\s*:/.test(await readFile(join(root, "package.json"), "utf8").catch(() => "")),
-  }));
+  await writeFile(file, workflowFile(project.manager, await mainBranch(root), await setupOf(root, project.manager)));
   say("Made .github/workflows/torinao.yml");
   if ([".env", ".env.local"].some(name => existsSync(join(root, name)))) say("Your app has a .env file, which GitHub does not see. If the app needs it, add those values to the capture job.");
 }

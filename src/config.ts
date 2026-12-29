@@ -46,13 +46,15 @@ export type Config = {
   tolerance: number;
   // How to sign in with a test account, for pages that a server makes only then.
   login?: { page: string; steps: Step[] };
+  // For live demos: the visitor gets a link to more, and one to torinao unless credit is false.
+  demo: { link?: string; text?: string; credit: boolean };
   shots: Shot[];
 };
 
 // Mistakes in shots.yml are reported in plain words, with the shot they belong to.
 export class ConfigError extends Error {}
 
-const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "answers", "login", "readme", "shots"];
+const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "answers", "login", "readme", "demo", "shots"];
 const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "answers", "login", "steps", "format", "zoom", "width"];
 
 type Raw = Record<string, unknown>;
@@ -154,6 +156,23 @@ export function parseConfig(source: string): Config {
     login = { page: here(raw.login.page ?? "/", "login: page"), steps: steps(raw.login.steps, "login: step") };
     for (const [i, { kind }] of login.steps.entries()) if (kind === "upload" || kind === "hover" || kind === "scroll") throw new ConfigError(`login: step ${i + 1}: ${kind} is not needed to sign in. Use click, type, choose, press or wait.`);
   }
+  const demo: Config["demo"] = { credit: true };
+  if (raw.demo !== undefined) {
+    if (!isObject(raw.demo)) throw new ConfigError("demo needs settings, such as link: https://github.com/you/your-app.");
+    known(raw.demo, ["link", "text", "credit"], "demo");
+    if (raw.demo.link !== undefined) {
+      const link = text(raw.demo.link, "demo: link");
+      if (!URL.canParse(link) || !/^https?:$/.test(new URL(link).protocol)) throw new ConfigError("demo: link must start with http:// or https://.");
+      demo.link = link; demo.text = /^(www\.)?(github|gitlab)\.com$/.test(new URL(link).hostname) ? "Source code" : "Website";
+    }
+    if (raw.demo.text !== undefined) {
+      if (!demo.link) throw new ConfigError("demo: text needs a link to go with it.");
+      demo.text = text(raw.demo.text, "demo: text");
+      if (demo.text.length > 30) throw new ConfigError("demo: text must be 30 characters or less.");
+    }
+    if (raw.demo.credit !== undefined && typeof raw.demo.credit !== "boolean") throw new ConfigError("demo: credit must be true or false.");
+    demo.credit = raw.demo.credit !== false;
+  }
   const shots = raw.shots.map((item, i): Shot => {
     if (!isObject(item)) throw new ConfigError(`Shot ${i + 1} must have a name and a page.`);
     const name = text(item.name, `Shot ${i + 1}: name`);
@@ -198,7 +217,7 @@ export function parseConfig(source: string): Config {
 
   return {
     start: raw.start === undefined ? undefined : text(raw.start, "start"),
-    url, date, shots, login,
+    url, date, shots, login, demo,
     readme: raw.readme === undefined ? "README.md" : raw.readme === false ? null : text(raw.readme, "readme"),
     out: raw.out === undefined ? "docs/shots" : text(raw.out, "out"),
     scale: raw.scale === undefined ? 2 : number(raw.scale, "scale", 1, 4),

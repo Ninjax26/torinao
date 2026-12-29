@@ -1,0 +1,46 @@
+name: torinao demo
+description: Makes a live demo of your built app from a recording, tries it, and hands it to GitHub Pages. Needs only read access.
+inputs:
+  name:
+    description: Name of the recording in shots.yml
+    required: true
+  at:
+    description: The path the demo will have on the site, such as /my-project/
+    default: /
+  build:
+    description: The folder with your built app, if torinao does not find it
+    default: ""
+  config:
+    description: The file that lists the recording
+    default: shots.yml
+runs:
+  using: composite
+  steps:
+    - name: Prepare torinao
+      shell: bash
+      working-directory: ${{ github.action_path }}/..
+      run: |
+        npm ci --ignore-scripts --no-audit --no-fund
+        npm run build
+        echo "TORINAO_PLAYWRIGHT=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: torinao-${{ runner.os }}-${{ runner.arch }}-${{ env.TORINAO_PLAYWRIGHT }}
+    - name: Install the browser
+      shell: bash
+      working-directory: ${{ github.action_path }}/..
+      run: npx playwright install --with-deps chromium
+    - name: Make the demo and try it
+      shell: bash
+      env:
+        TORINAO: ${{ github.action_path }}/../dist/cli.js
+        CONFIG: ${{ inputs.config }}
+        NAME: ${{ inputs.name }}
+        AT: ${{ inputs.at }}
+        BUILD: ${{ inputs.build }}
+        OUT: ${{ runner.temp }}/torinao-demo
+      run: node "$(realpath "$TORINAO")" demo "$NAME" --config "$CONFIG" --at "$AT" --out "$OUT" ${BUILD:+--build "$BUILD"}
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        path: ${{ runner.temp }}/torinao-demo

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+
+- **`torinao demo --pages` puts a live demo on GitHub Pages.** It writes a workflow that makes the demo again on every push, and adds a "Try the live demo" button to your README. Nothing is online until you push. If the repository already has a Pages site, it stops and says how to put the demo inside that one.
+- **Every demo is tried before it is saved.** Torinao opens it in a new browser with your server out of reach and repeats the recorded steps. If one does not work, it says which, and the demo you had stays. `--no-test` leaves this out.
+- **The label of a demo can link to you,** with `demo: { link: ... }` in `shots.yml`. When it is opened, it also says "Made with Torinao", which `credit: false` leaves out.
+- `--at /my-project/` says which folder of a site the demo will be in. A build made for another folder is refused, because the page would stay empty.
+- A GitHub Action for your own workflow: `Ninjax26/torinao/demo@v0`.
+
+### Changed
+
+- `torinao demo` now needs the browser, which it downloads once. If the browser does not start, the demo is made without being tried, and a note says so.
+
 ## 0.7.0
 
 ### Added
