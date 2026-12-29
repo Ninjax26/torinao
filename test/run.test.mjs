@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { after, before, test } from "node:test";
 import { parseConfig } from "../dist/config.js";
 import { run } from "../dist/run.js";
 
+const exec = promisify(execFile), cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const app = fileURLToPath(new URL("./restless-app.mjs", import.meta.url));
 let root, port;
 before(async () => {
@@ -47,6 +50,10 @@ test("broken pages and selectors fail with the shot's name", async () => {
   await assert.rejects(run(config("#c33", "  - name: gone\n    page: /missing"), root), /Shot "gone".*404/);
   await assert.rejects(run(config("#c33", "  - name: sel\n    selector: .nope"), root), /Nothing on \/ matches/);
 });
+test("a shot that fails does not stop the ones after it", async () => {
+  const taken = [], error = await run(config("#c33", "  - name: gone\n    page: /missing\n  - name: fine"), root, { onResult: ({ file }) => taken.push(file) }).then(() => null, error => error);
+  assert.deepEqual(taken, ["docs/shots/fine.png"]); assert.deepEqual([error.failures.length, error.results.length], [1, 1]);
+});
 test("an app that crashes shows its output", async () => {
   await assert.rejects(run(parseConfig(`start: "echo out of coffee&& exit 3"\nurl: http://localhost:${port}\nshots:\n  - name: a`), root), /out of coffee/);
 });
@@ -65,4 +72,32 @@ test("pictures from another system are noticed, then replaced together", async (
   assert.equal(moved, 1); assert.match(await readFile(path, "utf8"), /other-os/);
   await run(config(), root, { onMoved }); await run(config(), root, { onMoved });
   assert.equal(moved, 2); assert.equal(await readFile(path, "utf8"), here);
+});
+
+
+test("pictures from another system are replaced together or not at all", async () => {
+  const path = join(root, "integrity.yml"), out = "docs/integrity";
+  const shots = `  - name: home\n    themes: [light, dark]`;
+  const setup = async (color, all = shots, output = out) => {
+    await writeFile(path, `start: node ${app} ${port} "${color}"\nurl: http://localhost:${port}\nscale: 1\nviewport: 700x600\nout: ${output}\nreadme: false\nshots:\n${all}`);
+  };
+  const invoke = () => exec(process.execPath, [cli, "-c", path], { cwd: root });
+  await setup("#c33");
+  await invoke();
+  const files = ["home-light.png", "home-dark.png", "torinao.json"].map(file => join(root, out, file));
+  // Force recapture of the entire set, as on another OS or Chromium version.
+  await writeFile(files[2], JSON.stringify({ system: "other-os", browser: "chromium 1" }));
+  const previous = await Promise.all(files.map(file => readFile(file)));
+  const broken = `${shots}\n  - name: bad\n    page: /missing`;
+  await setup("#3a3", broken);
+  await assert.rejects(invoke(), error => error.code === 2 && /Shot "bad".*404/.test(error.stderr) && /Nothing was saved\. The old pictures were taken on another system/.test(error.stdout));
+  for (const [i, file] of files.entries()) assert.ok(previous[i].equals(await readFile(file)), `${file} must not be replaced by a failed run`);
+  // On the same system, the ones that could be taken are saved. Only the broken one is left out.
+  await setup("#3a3", broken, "docs/first");
+  await assert.rejects(invoke(), error => error.code === 2 && /2 of 2 saved/.test(error.stdout));
+  await stat(join(root, "docs/first/home-light.png")); await assert.rejects(stat(join(root, "docs/first/bad.png")), { code: "ENOENT" });
+  // A later complete run does update the set and its platform stamp.
+  await setup("#3a3");
+  await invoke();
+  for (const [i, file] of files.entries()) assert.ok(!previous[i].equals(await readFile(file)), `${file} should update after a successful run`);
 });

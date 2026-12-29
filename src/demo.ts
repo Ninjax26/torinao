@@ -1,14 +1,17 @@
-import { existsSync } from "node:fs";
-import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { cleanAgain } from "./again.js";
 import { loadAnswers } from "./answers.js";
 import { Cleaner } from "./clean.js";
 import { ConfigError, type Config } from "./config.js";
+import { didYouMean } from "./near.js";
 import { demoPage, type Database, type DemoData } from "./demo-page.js";
 import { fakeSockets, matcher } from "./sockets.js";
 
-const SCRIPT = "torinao-demo.js", FILES = "torinao-demo", MARK = "Made by torinao demo.";
+const SCRIPT = "torinao-demo.js", FILES = "torinao-demo", MARK = "Made by torinao demo.", MANIFEST = "torinao-demo-manifest.json";
 const ENDS: Record<string, string> = { "application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg", "audio/mpeg": ".mp3", "video/mp4": ".mp4" };
 const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 
@@ -33,23 +36,90 @@ export async function findBuild(root: string): Promise<string | null> {
   return ["dist", "build", "out", ".output/public", ...inDist].find(folder => existsSync(join(root, folder, "index.html"))) ?? null;
 }
 
+// Record what Torinao made, including empty folders and file contents. Refuse to overwrite
+// local additions or modifications on a subsequent run; an old ownership marker alone is not enough.
+async function inventory(folder: string): Promise<string> {
+  const entries: [string, string | null][] = [];
+  for (const item of await readdir(folder, { recursive: true, withFileTypes: true })) {
+    const path = join(item.parentPath, item.name), name = relative(folder, path).split(sep).join("/");
+    // Looking at a folder in Finder or Explorer leaves these behind.
+    if (name === MANIFEST && item.isFile() || /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/.test(item.name)) continue;
+    if (item.isDirectory()) entries.push([name, null]);
+    else if (item.isFile()) {
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(path)) hash.update(chunk);
+      entries.push([name, hash.digest("hex")]);
+    } else throw new ConfigError(`${name} is not a regular file or folder. Use a normal folder for the demo.`);
+  }
+  return JSON.stringify(entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) + "\n";
+}
+
+const info = (path: string) => lstat(path).catch(error => { if (error.code === "ENOENT") return null; throw error; });
+async function replaceable(folder: string, out: string) {
+  const existing = await info(folder);
+  if (!existing) return false;
+  if (!existing.isDirectory()) throw new ConfigError(`${out} is a file or link. Give the demo a folder of its own with --out.`);
+  if (!(await readdir(folder)).length) return true;
+  const script = join(folder, SCRIPT), manifest = join(folder, MANIFEST);
+  if (!(await info(script))?.isFile() || !(await readFile(script, "utf8")).startsWith(`// ${MARK}`)) throw new ConfigError(`${out} already has other files in it. Pick another folder with --out.`);
+  if (!(await info(manifest))?.isFile()) throw new ConfigError(`${out} was made by an older version of torinao, so it is not known whether you changed anything in it. Delete it if you did not, or pick another folder with --out.`);
+  if (await readFile(manifest, "utf8") !== await inventory(folder)) throw new ConfigError(`${out} was changed or added to since it was made. Delete it if you do not need that, or pick another folder with --out.`);
+  return true;
+}
+
 // Makes a copy of the built app that answers itself from a recording, so it needs no server.
 export async function makeDemo(root: string, config: Config, name: string, { build, out, say }: { build?: string; out: string; say: (text: string) => void }): Promise<{ folder: string; base: string }> {
   const shot = config.shots.find(shot => shot.name === name);
-  if (!shot) throw new ConfigError(`shots.yml has no shot called "${name}". Record it first: torinao record ${name}`);
+  if (!shot) throw new ConfigError(`shots.yml has no shot called "${name}".${didYouMean(name, config.shots.map(({ name }) => name))} Record it first: torinao record ${name}`);
   if (!shot.answers) throw new ConfigError(`"${name}" has no saved answers or browser state. A film alone cannot make a demo. For an app that loads data, run torinao record with a new name and trigger the request while recording. For a fully static app, serve its built files directly.`);
   const place = build ?? await findBuild(root);
   if (!place || !existsSync(join(resolve(root, place), "index.html"))) throw new ConfigError(`${place ? `There is no index.html in ${place}` : "Could not find your built app"}. Build it first (often: npm run build). If it ends up in an unusual folder, name it: torinao demo ${name} --build <folder>\nApps whose own server makes the pages, such as many Next.js apps, do not work yet.`);
   const from = resolve(root, place), folder = resolve(root, out);
   const within = (a: string, b: string) => { const path = relative(a, b); return !path.startsWith("..") && path !== resolve(path); };
   if (within(folder, from) || within(from, folder) || within(folder, root)) throw new ConfigError(`${out} is not a good place for the demo. Give it a folder of its own with --out.`);
-  if (existsSync(folder) && !(await stat(folder)).isDirectory()) throw new ConfigError(`${out} is a file. Give the demo a folder of its own with --out.`);
-  // Only a folder this command made is ever replaced.
-  if (existsSync(folder) && (await readdir(folder)).length && !(await readFile(join(folder, SCRIPT), "utf8").catch(() => "")).startsWith(`// ${MARK}`)) throw new ConfigError(`${out} already has other files in it. Pick another folder with --out.`);
+  await replaceable(folder, out);
 
   const saved = await loadAnswers(resolve(root, shot.answers));
-  await rm(folder, { recursive: true, force: true }); await mkdir(folder, { recursive: true });
-  await cp(from, folder, { recursive: true, filter: file => !/^\.(env|git|npmrc)/.test(basename(file)) });
+  // Build in a sibling temporary folder. A failed build cannot spoil the previous working demo.
+  await mkdir(dirname(folder), { recursive: true });
+  const stage = await mkdtemp(join(dirname(folder), ".torinao-stage-")), next = join(stage, "next"), previous = join(stage, "previous");
+  let keepStage = false;
+  try {
+    await cp(from, next, { recursive: true, filter: async file => {
+      if (/^\.(env|git|npmrc)/.test(basename(file))) return false;
+      if ((await lstat(file)).isSymbolicLink()) throw new ConfigError(`The build contains a symbolic link. Use a build with ordinary files instead: ${relative(from, file)}.`);
+      return true;
+    } });
+    if (await info(join(next, MANIFEST))) throw new ConfigError(`The build contains ${MANIFEST}, which is reserved for Torinao's file inventory.`);
+    const lines: string[] = [];
+    const base = await buildDemo(next, config, shot, saved, root, place, folder, text => lines.push(text));
+    await writeFile(join(next, MANIFEST), await inventory(next), { flag: "wx" });
+
+    // Move the old folder only after the new one is ready. Check it again in case the user
+    // added something while the build was running. If promotion fails, move it back.
+    if (await replaceable(folder, out)) {
+      await rename(folder, previous);
+      keepStage = true;
+    }
+    try {
+      if (keepStage) await replaceable(previous, out);
+      await rename(next, folder);
+    } catch (error) {
+      if (keepStage) {
+        try { await rename(previous, folder); keepStage = false; }
+        catch { throw new ConfigError(`Could not restore ${out}. The previous demo is safe in ${previous}. Move it back before retrying.`); }
+      }
+      throw error;
+    }
+    keepStage = false;
+    for (const line of lines) say(line);
+    return { folder, base };
+  } finally {
+    if (!keepStage) await rm(stage, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function buildDemo(folder: string, config: Config, shot: Config["shots"][number], saved: Awaited<ReturnType<typeof loadAnswers>>, root: string, place: string, destination: string, say: (text: string) => void): Promise<string> {
   const built = await list(folder), pages = built.filter(file => file.endsWith(".html")), base = baseOf(await readFile(join(folder, "index.html"), "utf8"), built);
 
   const files: { file: string; bytes: number; from: string }[] = [], seen = new Map<string, string>();
@@ -80,7 +150,7 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
   // Static hosts show this for addresses that are not files, and the app then finds its own way.
   if (!existsSync(join(folder, "404.html"))) await cp(join(folder, "index.html"), join(folder, "404.html"));
 
-  say(`Made ${relative(root, folder) || folder}: your app from ${place} with ${answers.length} recorded ${answers.length === 1 ? "answer" : "answers"}. It needs no server.`);
+  say(`Made ${relative(root, destination) || destination}: your app from ${place} with ${answers.length} recorded ${answers.length === 1 ? "answer" : "answers"}. It needs no server.`);
   say(`\n  Everything in it will be public. This is what the recording adds to your app:`);
   const rows = new Map<string, { times: number; bytes: number }>(), many = new Set(answers.map(({ url }) => new URL(url).host)).size > 1;
   for (const { method, url, body, file } of answers) { const { host, pathname } = new URL(url), key = `${method} ${many ? host : ""}${pathname}`, row = rows.get(key) ?? { times: 0, bytes: 0 }; row.times++; row.bytes += file ? 0 : Buffer.byteLength(body); rows.set(key, row); }
@@ -88,12 +158,14 @@ export async function makeDemo(root: string, config: Config, name: string, { bui
   for (const { url, messages } of saved.sockets ?? []) say(`    LIVE ${many ? new URL(url).host : ""}${new URL(url).pathname}  ×${messages.length}`);
   const stored = [...saved.local, ...saved.session, ...saved.cookies].map(({ name }) => name).concat(Object.keys(config.localStorage), (saved.databases as Database[] | undefined ?? []).map(({ name }) => `database ${name}`));
   if (left.length) say(`    ${left.join(", ")} under localStorage in shots.yml looked like a secret or an email address, so it was replaced.`);
+  const { places } = cleanAgain(saved);
+  if (places.length) say(`    WARNING: this version of torinao would take more out of the recording, in ${places.slice(0, 3).join(", ")}${places.length > 3 ? ` and ${places.length - 3} more places` : ""}. Unless you put it there yourself, run torinao clean ${shot.name} and make the demo again.`);
   if (stored.length) say(`    KEPT IN THE BROWSER ${[...new Set(stored)].join(", ")}`);
   for (const { file, bytes, from } of files.slice(0, 12)) say(`    FILE anyone can download: ${file}  ${size(bytes)}  (from ${from})`);
   if (files.length > 12) say(`    and ${files.length - 12} more files in ${FILES}`);
   say("  Names, messages and documents are what you saw while recording. If any of it is private, record again with sample data.");
   if (base !== "/" && base !== "./") say(`\n  Your build expects to live at ${base}, so put it there.`);
-  return { folder, base };
+  return base;
 }
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".pdf": "application/pdf", ".woff2": "font/woff2", ".woff": "font/woff", ".wasm": "application/wasm" };

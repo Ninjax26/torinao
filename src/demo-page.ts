@@ -15,6 +15,8 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   const realFetch = window.fetch.bind(window), RealDate = Date, SLOW = /event-stream|ndjson/;
   // The app may live in a folder of the site. This file is at the top of it.
   const home = new URL(".", (document.currentScript as HTMLScriptElement).src), inside = (url: URL) => url.origin === location.origin && url.pathname.startsWith(home.pathname) ? url.pathname.slice(home.pathname.length) : null;
+  // The demo lives somewhere else than the app did, so what the app asked of its own server is looked up under that one.
+  const serverOf = (url: URL) => url.origin === location.origin && data.app ? new URL(data.app).host : url.host;
 
   // ---- What the browser kept. The visitor's own storage for this address is not read or changed.
   // It may be blocked, for example inside a frame on another site.
@@ -148,7 +150,7 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     });
     if (!fits.length) return { answer: null, instead: [...new Set(instead)] };
     // Two servers may use the same address for different things.
-    const same = fits.filter(i => new URL(all[i].url).host === url.host); if (same.length) fits = same;
+    const same = fits.filter(i => new URL(all[i].url).host === serverOf(url)); if (same.length) fits = same;
     // The visitor may do less than was recorded. They see things as they were after what they did last, not later.
     const next = all.findIndex((item, i) => i > state.at && WRITE(item)), end = next < 0 ? all.length : next;
     const here = fits.filter(i => i > state.at && i < end), fresh = (list: number[]) => list.find(i => !spent.has(i));
@@ -311,7 +313,7 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     if (!/^https?:$/.test(url.protocol)) return address;
     const local = inside(url), path = local === null ? url.pathname : "/" + local; if (local !== null && isBuilt(local)) return address;
     const fits = kept.filter(item => samePath(item.url.pathname, path) && !differ(Object.fromEntries(item.url.searchParams), Object.fromEntries(url.searchParams))?.length);
-    const found = fits.find(item => item.url.host === url.host) ?? fits[0];
+    const found = fits.find(item => item.url.host === serverOf(url)) ?? fits[0];
     return found ? new URL(found.file, home).href : address;
   };
   const swapSet = (list: string) => { for (const part of list.split(/,\s+/)) { const address = part.trim().split(/\s+/)[0], next = swap(address); if (next !== address) return next; } return list; };

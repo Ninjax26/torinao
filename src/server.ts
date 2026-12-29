@@ -1,13 +1,23 @@
 import { spawn } from "node:child_process";
 
-const answers = async (url: string) => {
-  try { await fetch(url, { signal: AbortSignal.timeout(2000), redirect: "manual" }); return true; } catch { return false; }
+// What is at an address: a page, something else such as an API, or nothing yet.
+const at = async (url: string): Promise<"page" | "other" | null> => {
+  try {
+    const { status, headers } = await fetch(url, { signal: AbortSignal.timeout(2000), redirect: "manual" });
+    return status >= 300 && status < 400 || status < 300 && !/json|text\/plain/.test(headers.get("content-type") ?? "") ? "page" : "other";
+  } catch { return null; }
 };
+const answers = async (url: string) => await at(url) !== null;
 
-// The first address a dev server prints, such as "Local: http://localhost:5173/". Colours are removed first.
-export function printedUrl(log: string): string | null {
-  const found = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::(\d+))?/.exec(log.replace(/\x1b\[[0-9;]*m/g, ""));
-  return found ? `http${found[0].startsWith("https") ? "s" : ""}://localhost${found[1] ? `:${found[1]}` : ""}` : null;
+// The addresses a dev server prints, such as "Local: http://localhost:5173/". Colours are removed first.
+// Many small servers only say "Server running on port 3000", so those are kept apart as a guess.
+export function printed(log: string): { urls: string[]; guesses: string[] } {
+  const text = log.replace(/\x1b\[[0-9;]*m/g, "");
+  const urls = [...text.matchAll(/(https?):\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::(\d+))?/g)].map(([, kind, port]) => `${kind}://localhost${port ? `:${port}` : ""}`);
+  // "Port 3000 is in use, trying 3001" names the port of another app.
+  const own = text.split("\n").filter(line => !/\bin use\b|already|\btaken\b|occupied|EADDRINUSE/i.test(line)).join("\n");
+  const ports = [...own.matchAll(/\bport:?[ =]+(\d{2,5})\b/gi)].map(([, port]) => port).filter(port => Number(port) < 65536 && !urls.some(url => url.endsWith(`:${port}`)));
+  return { urls: [...new Set(urls)], guesses: [...new Set(ports)].map(port => `http://localhost:${port}`) };
 }
 
 // Some dev servers open a browser, or move to the background when an AI agent runs them. A server in
@@ -21,14 +31,21 @@ function quietEnvironment(): NodeJS.ProcessEnv {
 type App = { url: string; reused: boolean; stop: () => Promise<void> };
 // Starts the app with the user's own command, waits until it answers, and returns a way to stop it.
 // Without a url, the one the app prints is used.
-export async function startApp(command: string | undefined, url: string | null, root = process.cwd(), timeout = 120_000): Promise<App> {
+export async function startApp(command: string | undefined, url: string | null, root = process.cwd(), timeout = 120_000, patience = 10_000): Promise<App> {
   if (url && await answers(url)) return { url, reused: true, stop: async () => {} };
   if (!command) throw new Error(`Nothing is running at ${url}. Start your app first, or add a start command to shots.yml.`);
 
   const windows = process.platform === "win32";
   const child = spawn(command, { cwd: root, shell: true, detached: !windows, stdio: ["ignore", "pipe", "pipe"], env: quietEnvironment() });
-  let log = "", address = url, exited = false;
-  const keep = (data: Buffer) => { log = (log + data).slice(-3000); address ??= printedUrl(log); };
+  let log = "", exited = false, other = "", since = 0;
+  // Each address, and from when on it is tried. A guess waits a little, because the real address may follow.
+  const seen = new Map<string, number>(url ? [[url, 0]] : []);
+  const keep = (data: Buffer) => {
+    log = (log + data).slice(-3000); if (url) return;
+    const { urls, guesses } = printed(log);
+    for (const item of urls) seen.set(item, 0);
+    for (const item of guesses) if (!seen.has(item)) seen.set(item, Date.now() + 2000);
+  };
   child.stdout.on("data", keep); child.stderr.on("data", keep);
   const done = new Promise<void>(resolve => { child.on("exit", () => { exited = true; resolve(); }); child.on("error", () => { exited = true; resolve(); }); });
 
@@ -59,9 +76,16 @@ export async function startApp(command: string | undefined, url: string | null, 
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     if (exited) { await stop(); throw new Error(`"${command}" stopped before ${url ?? "it"} was ready.\n\n${log.trim()}`); }
-    if (address && await answers(address)) return { url: address, reused: false, stop };
+    for (const [address, from] of seen) {
+      if (Date.now() < from) continue;
+      const what = await at(address);
+      if (what === "page" || what && url) return { url: address, reused: false, stop };
+      if (what && !other) { other = address; since = Date.now(); }
+    }
+    // One command often starts an API as well. The page may need a moment longer, so it gets one.
+    if (other && Date.now() - since > patience) return { url: other, reused: false, stop };
     await new Promise(resolve => setTimeout(resolve, 300));
   }
   await stop();
-  throw new Error(`${address ?? `"${command}" printed no address and`} did not answer within ${timeout / 1000} seconds.\n\n${log.trim()}`);
+  throw new Error(`${[...seen.keys()].join(" and ") || `"${command}" printed no address and`} did not answer within ${timeout / 1000} seconds.\n\n${log.trim()}`);
 }

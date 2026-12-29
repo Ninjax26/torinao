@@ -5,7 +5,8 @@ import type { TakenOn } from "./taken-on.js";
 // What the job that runs the app hands to the job that can write to the repository. The second job
 // does not trust it: only names, numbers and pictures that fit shots.yml are used.
 export type Entry = { file: string; reason: "same" | "new" | "size" | "pixels"; share: number; steady: boolean };
-export type Report = { takenOn: TakenOn; moved: boolean; entries: Entry[] };
+export type Failed = { file: string; message: string };
+export type Report = { takenOn: TakenOn; moved: boolean; entries: Entry[]; failures?: Failed[] };
 const REASONS = ["same", "new", "size", "pixels"], MOST = 25 * 1024 * 1024;
 
 export async function saveReport(folder: string, report: Report, pictures: Map<string, Buffer>) {
@@ -19,8 +20,8 @@ const looksRight = (name: string, data: Buffer) => name.endsWith(".png") ? data.
   : name.endsWith(".webp") && data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP";
 
 // allowed holds the file names shots.yml can produce.
-export async function readReport(folder: string, allowed: Set<string>): Promise<{ report: Report; pictures: Map<string, Buffer> }> {
-  const raw = JSON.parse(await readFile(join(folder, "report.json"), "utf8"));
+export async function readReport(folder: string, allowed: Set<string>): Promise<{ report: Required<Report>; pictures: Map<string, Buffer> }> {
+  const source = await readFile(join(folder, "report.json"), "utf8").catch(() => { throw new Error("The capture job handed over no pictures. Open that job to see what went wrong."); }), raw = JSON.parse(source);
   const bad = (what: string): never => { throw new Error(`The report from the capture job is not usable: ${what}.`); };
   const { system, browser } = raw.takenOn ?? {};
   if (!/^[a-z0-9]+-[a-z0-9]+$/.test(system) || !/^chromium [\d.]+$/.test(browser)) bad("unknown system");
@@ -32,11 +33,18 @@ export async function readReport(folder: string, allowed: Set<string>): Promise<
     seen.add(file);
     return { file, reason, share, steady: steady === true };
   });
+  if (raw.failures !== undefined && !Array.isArray(raw.failures)) bad("a wrong list of failures");
+  const failures = ((raw.failures ?? []) as Failed[]).map(({ file, message }) => {
+    if (typeof file !== "string" || !allowed.has(file) || seen.has(file)) bad("a failure that is not in shots.yml");
+    seen.add(file);
+    // Only the first line is shown to people. The lines after it are the browser's own notes, and may quote the page.
+    return { file, message: String(message).split("\n")[0].replace(/\x1b\[[\d;]*m/g, "").replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 400) };
+  });
   const moved = raw.moved === true, pictures = new Map<string, Buffer>();
   for (const { file, reason } of entries) if (moved || reason !== "same") {
     const data = await readFile(join(folder, "pictures", file)).catch(() => bad(`${file} is missing`));
     if (data.length > MOST || !looksRight(file, data)) bad(`${file} is not a picture`);
     pictures.set(file, data);
   }
-  return { report: { takenOn: { system, browser }, moved, entries }, pictures };
+  return { report: { takenOn: { system, browser }, moved, entries, failures }, pictures };
 }

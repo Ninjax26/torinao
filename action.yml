@@ -30,9 +30,12 @@ runs:
         CONFIG: ${{ inputs.config }}
         REPORT: ${{ runner.temp }}/torinao-report
       run: node "$TORINAO" --config "$CONFIG" --report "$REPORT"
+    # Also when a picture could not be taken, so that the pull request can say which.
     - uses: actions/upload-artifact@v7
+      if: ${{ !cancelled() }}
       with:
         name: torinao-report
         path: ${{ runner.temp }}/torinao-report
         retention-days: 3
+        if-no-files-found: ignore
         overwrite: true

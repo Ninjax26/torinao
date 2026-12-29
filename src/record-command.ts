@@ -28,7 +28,7 @@ async function enter(question: string, other: Promise<unknown>): Promise<boolean
   finally { stop.abort(); input.close(); }
 }
 
-export async function recordShot(root: string, path: string, name: string, { from, say, person }: { from?: string; say: (text: string) => void; person?: Person }): Promise<void> {
+export async function recordShot(root: string, path: string, name: string, { from, say, person, ready = async () => {} }: { from?: string; say: (text: string) => void; person?: Person; ready?: () => Promise<void> }): Promise<void> {
   if (!/^[a-z0-9][a-z0-9_-]*$/i.test(name)) throw new ConfigError("Give the film a name made of letters, numbers, - and _, such as: torinao record workspace");
   const source = await readFile(path, "utf8").catch(() => { throw new ConfigError("There is no shots.yml yet. Run this first: torinao init"); });
   const config = parseConfig(source);
@@ -36,6 +36,7 @@ export async function recordShot(root: string, path: string, name: string, { fro
   if (from && !/^https?:\/\/[^\s/]+/.test(from)) throw new ConfigError("--from must start with http:// or https://.");
 
   if (!person && !process.stdin.isTTY) throw new ConfigError("Recording needs you: run it yourself in a terminal.");
+  await ready();
 
   const start = from ?? config.url, app = from ? null : await startApp(config.start, config.url, root);
   let result: Awaited<ReturnType<Session["result"]>> = null, session: Session | null = null;

@@ -1,7 +1,22 @@
 import { createHash } from "node:crypto";
 
 // Saved answers end up in a repository, so everything that could open an account is taken out first.
-const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|pwd$|access[-_]?key([-_]?id)?$|^(auth|pin)$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$/i;
+const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|pwd$|access[-_]?key([-_]?id)?$|^(auth|pin)$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$|(recovery|backup|verification|one[-_]?time)[-_]?codes?$|mnemonic$|(seed|recovery)[-_]?phrase$/i;
+// The words of an app are often sent as { forgotPassword: "Forgot your password?" }. Such a label repeats its own name in a
+// sentence without digits, which a real password does not. Names a form also uses, such as password and newPassword, are
+// never taken for a label.
+const ACTION = /forgot|lost|reset|change|enter|show|hide|sign[-_]?in|log[-_]?in|create|copy|generate|missing|invalid|wrong|incorrect|choose/i;
+const NOUN = /(password|passcode|passphrase|secret|token|api[-_]?key|credentials?|(?:recovery|backup|verification)[-_]?codes?)$/i, letters = (text: string) => text.toLowerCase().replace(/[^\p{L}]/gu, "");
+const isLabel = (key: string, value: string) => {
+  const noun = NOUN.exec(key)?.[1];
+  return noun !== undefined && ACTION.test(key) && value.length <= 120 && /\s/.test(value.trim()) && /^[\p{L}\p{P}\s]+$/u.test(value) && letters(value).includes(letters(noun));
+};
+// The name in a { name, value } pair. People see some of these, so "API key" counts as well, but "Secret garden" is a place.
+const named = (item: unknown): string | undefined => {
+  if (typeof item !== "string") return undefined;
+  const name = item.trim().replace(/\s+/g, "_");
+  return SECRET.test(name) && (!/\s/.test(item.trim()) || NOUN.test(name)) ? name : undefined;
+};
 // One long word of mixed letters and digits, which is how keys look and names do not.
 const RANDOM = /^(?=.*\d)(?=.*[a-z])[\w+/=.~-]{16,}$/i, KNOWN = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$|^\d{4}-\d\d-\d\dT|^https?:|@/i;
 // In an address, these belong to a sign-in that is being finished.
@@ -28,7 +43,11 @@ const PACKED = /(?<![\w+/-])(?:base64-)?(?:eyJ|W3si)[\w+/-]{8,}={0,2}/;
 const PIECE = new RegExp(`${JWT.source}|${PACKED.source}|${FILE.source}|${CODE.source}`, "g");
 // In the address of a request, a file name is cleaned too. The app may have built it from an id that has a stand-in now.
 const CODE_IN_REQUEST = /(?<![\w%-])[\w-]{16,}(?![\w-])/g;
-const KEYS = /\b(sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bAKIA[0-9A-Z]{16}\b|(?<!firebase:\w{1,30}:)\bAIza[\w-]{30,}|\bxox[abprs]-[\w-]{10,}|\bya29\.[\w-]{20,}|\bglpat-[\w-]{16,}/g;
+const KEYS = /\b(sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bA[KS]IA[0-9A-Z]{16}\b|(?<!firebase:\w{1,30}:)\bAIza[\w-]{30,}|\bxox[abprs]-[\w-]{10,}|\bya29\.[\w-]{20,}|\bglpat-[\w-]{16,}|\bnpm_\w{36}|\bhf_\w{30,}|\bwhsec_[\w+/=-]{16,}|\bshp(at|ca|pa|ss)_[\da-f]{32}|\bSG\.[\w-]{16,}\.[\w-]{16,}|\bdop_v1_[\da-f]{64}/g;
+// A password inside an address, such as postgres://app:password@db/main, and a private key written out in full.
+const IN_LOGIN = /(\b[a-z][a-z\d+.-]{0,20}:\/\/[^\s:@/?#"'<>\\]*:)([^\s@/?#"'<>\\]+)(?=@)/gi, PRIVATE = /(-----BEGIN ([A-Z ]*PRIVATE KEY(?: BLOCK)?)-----)([\s\S]{0,20000}?)(-----END \2-----)/g;
+// Settings and headers are often lists of { key: "api_token", value: "..." }, where only the first half says what the second is.
+const NAMES = ["key", "name", "field", "header"], VALUE = /^val(ue)?$/i;
 const IN_TEXT = /((?:^|[?&#;])([\w.%-]+)=)([^&\s"'<>#\\]+)/gm;
 const AUTH_HEADER = /(\bAuthorization:[ \t]*(?:Bearer|Basic)[ \t]+)([^\s"',;<>\\]+)/gi;
 const EMAIL = /\b(?:[\w.+-]|%2B){1,64}(@|%40)[\w-]+(?:\.[\w-]+)+\b/g;
@@ -43,6 +62,8 @@ export class Cleaner {
   private secrets = new Set<string>();
   removed = 0;
   private live = false;
+  // people: how many stand-ins for people there are already.
+  constructor(private readonly before = 0) {}
 
   // Remembers a secret, so that sweep() finds it wherever else it turns up.
   secret(value: string) { if (value.length >= 10 && !value.includes(REMOVED)) this.secrets.add(value); }
@@ -61,8 +82,8 @@ export class Cleaner {
 
   private email(address: string, at: string): string {
     const key = address.toLowerCase().replace("%40", "@").replaceAll("%2b", "+");
-    if (key.endsWith("@example.com")) return address;
-    if (!this.people.has(key)) this.people.set(key, `person${this.people.size + 1}`);
+    if (key.endsWith("@example.com") || address.startsWith(`${REMOVED}@`)) return address;
+    if (!this.people.has(key)) this.people.set(key, `person${this.before + this.people.size + 1}`);
     return `${this.people.get(key)}${at}example.com`;
   }
   // An app often reads who is signed in from its token. That part stays; the part that proves it does not.
@@ -82,6 +103,8 @@ export class Cleaner {
   }
   text(source: string): string {
     return source
+      .replace(PRIVATE, (_, start: string, _kind: string, body: string, end: string) => `${start} ${this.remove(body.trim())} ${end}`)
+      .replace(IN_LOGIN, (_, start: string, password: string) => start + this.remove(password))
       .replace(AUTH_HEADER, (_, prefix: string, value: string) => prefix + this.remove(value))
       .replace(IN_TEXT, (all, start: string, name: string, value: string) => {
         // Form fields can be percent-encoded, including the first field in a POST body.
@@ -131,7 +154,7 @@ export class Cleaner {
     if (typeof value === "string") {
       if (!value) return value;
       // auth: "required" is a setting, and pin: "top" a place.
-      const named = SECRET.test(key) && !(/^(auth|pin)$/i.test(key) && /^[a-z]{1,14}$/i.test(value)), inside = this.wrapped(value, named || inSecret);
+      const named = SECRET.test(key) && !(/^(auth|pin)$/i.test(key) && /^[a-z]{1,14}$/i.test(value)) && !isLabel(key, value), inside = this.wrapped(value, named || inSecret);
       if (inside !== null) return inside;
       const bearer = /^(Bearer )?eyJ[\w-]+\.[\w-]+\.[\w-]*$/i.test(value);
       if (!bearer && (named || inSecret && RANDOM.test(value) && !KNOWN.test(value))) return this.remove(value);
@@ -140,11 +163,16 @@ export class Cleaner {
     // The browser's database is read as ["o", name, value, name, value] when it holds more than plain JSON.
     if (Array.isArray(value) && value[0] === "o" && value.length % 2 && value.every((item, i) => i % 2 === 0 || typeof item === "string")) return value.map((item, i) => i % 2 || !i ? i ? this.text(item as string) : item : this.value(item, value[i - 1] as string, inSecret));
     if (this.live && Array.isArray(value) && value.length > 1 && typeof value[0] === "string" && SIGNS_IN.test(value[0])) return [value[0], ...value.slice(1).map(item => this.value(item, typeof item === "string" ? "password" : key, inSecret))];
+    // Headers may also be a list of pairs: [["x-api-key", "..."], ["accept", "text/html"]].
+    if (Array.isArray(value) && value.length && value.every(item => Array.isArray(item) && item.length === 2 && typeof item[0] === "string")) return (value as [string, unknown][]).map(pair => this.live && SIGNS_IN.test(pair[0]) ? this.value(pair, key, inSecret) : [this.value(pair[0], key, inSecret), this.value(pair[1], named(pair[0]) ?? key, inSecret)]);
     if (Array.isArray(value)) return value.map(item => this.value(item, key, inSecret));
     const call = this.live && value && typeof value === "object" ? value as Record<string, unknown> : {}, list = ["params", "arguments", "args"].find(name => Array.isArray(call[name]));
     const signsIn = list && ["method", "target", "event", "type", "action"].some(name => typeof call[name] === "string" && SIGNS_IN.test(call[name] as string));
     const object = signsIn ? { ...call, [list]: (call[list] as unknown[]).map(item => typeof item === "string" ? this.remove(item) : item) } : value;
-    if (object && typeof object === "object") return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, name, inSecret)]));
+    if (object && typeof object === "object") {
+      const told = NAMES.map(name => (object as Record<string, unknown>)[name]).map(named).find(Boolean);
+      return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, told && VALUE.test(name) ? told : name, inSecret)]));
+    }
     return value;
   }
   url(source: string): string {

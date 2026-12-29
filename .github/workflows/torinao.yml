@@ -25,7 +25,7 @@ jobs:
   # Can write, so it never runs the app. The code comes from main, not from the pull request.
   publish:
     needs: capture
-    if: github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: ${{ !cancelled() && github.actor != 'dependabot[bot]' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: { contents: write, pull-requests: write }
