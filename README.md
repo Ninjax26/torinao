@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/Ninjax26/torinao/actions/workflows/test.yml/badge.svg)](https://github.com/Ninjax26/torinao/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f6b4a)](LICENSE)
-![Works on macOS and Linux](https://img.shields.io/badge/macOS%20%7C%20Linux-2456e6)
+![Works on macOS, Linux and Windows](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-2456e6)
 
 **Use your app once. Torinao films it again every time the design changes, and puts the new film in your README.
 The same recording can also become a live demo that anyone can click through, with no signup and no server.**
