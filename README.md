@@ -130,6 +130,7 @@ server, so there is **no signup, no server to run and no AI bill**.
   repeats what you recorded. If a step does not work, the message says which one, and the demo you had stays as it is. Leave this out with `--no-test`.
 - **Only what you recorded works.** Someone who asks for anything else is told so, and is shown the nearest thing that was
   recorded. They never get the answer to a different question. So record a few good examples, not just one.
+  If your app stops because of it and leaves an empty page, the visitor gets a "Start over" button.
 - **It follows the visitor.** A new item shows up after they add it, and not before. If they do things in another order than
   you did, a later change can show up early.
 - **Nothing is kept.** A small "Demo" label at the bottom starts it over. What visitors have stored for your site is left alone.

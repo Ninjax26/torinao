@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+### Fixed
+
+- **A live demo no longer leaves a visitor on an empty page.** Many apps do not expect a failed answer, and stop when a visitor does something that was not recorded. The demo now notices an empty page, and the crash pages of Next.js and React Router. It says why the app stopped, names what was recorded, and offers "Start over".
+
 ## 0.8.0
 
 ### Added
