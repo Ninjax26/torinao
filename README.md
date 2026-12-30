@@ -210,6 +210,8 @@ builds both versions, puts them into one page, and a comment leads to it.
   read what is in the recording.
 - **What GitHub's page does not allow:** anything from another site, such as fonts or scripts from a CDN, videos and sound,
   frames, web workers, WebAssembly and IndexedDB, which Firebase uses for its login. A page can have up to 16 MB.
+- **The page loads nothing and sends nothing,** also when you open it as a file, and each version is kept apart from what is
+  around it.
 - It needs an app that builds to plain files. Tried with React Router, Next.js (static export), Vue Router, SvelteKit, Astro and
   Radix components, in Chrome, Firefox and Safari's engine. Pull requests from forks are left out.
 
@@ -429,7 +431,8 @@ system. Torinao tells you when that changes.
 | `hide` | both | CSS selectors to leave out |
 | `redact` | both | CSS selectors to cover. The text itself is removed, so it cannot be read back. You are warned if nothing matches |
 
-`start` runs as a command on your computer, so only use a `shots.yml` you trust.
+`start` runs as a command on your computer, so only use a `shots.yml` you trust. To use another file, add `--config other.yml`.
+`npx torinao --help` lists every command and option.
 
 ## Questions
 

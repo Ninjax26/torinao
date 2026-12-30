@@ -100,7 +100,9 @@ async function pack(folder: string, base: string, label: string, texts: Texts, s
   if (media) say(`Note: ${label} has ${media === 1 ? "a video or sound" : `${media} videos or sounds`}, which GitHub does not play on a pull request. Left out.`);
   // The script of the demo starts itself. Here it is told about the page it is in.
   const demo = (await readFile(join(folder, "torinao-demo.js"), "utf8")).trimEnd().replace(/\);$/, ", box);");
-  return { label, origin, base: start, start, files, pages, scripts, demo: texts.add(demo) };
+  // It is written into a script of the page. What the server sent is in it, and must not be able to end that script.
+  const closed = demo.replaceAll("</", "<\\/").replaceAll("<!--", "<\\!--");
+  return { label, origin, base: start, start, files, pages, scripts, demo: texts.add(closed) };
 }
 
 const STYLE = `body{margin:0}#torinao-both{box-sizing:border-box;height:max(100vh,600px);display:flex;flex-direction:column;gap:10px;padding:10px;background:#f6f8fa;color:#1f2328;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -116,6 +118,8 @@ const STYLE = `body{margin:0}#torinao-both{box-sizing:border-box;height:max(100v
 @media(max-width:700px){#torinao-both .stage{grid-auto-flow:row;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}}
 @media(prefers-color-scheme:dark){#torinao-both{background:#0d1117;color:#f0f6fc}#torinao-both button{background:#212830;border-color:#3d444d}#torinao-both button:hover{background:#2a313c}#torinao-both .views [aria-pressed=true]{background:#f0f6fc;border-color:#f0f6fc;color:#0d1117}#torinao-both .head .where,#torinao-both .made,#torinao-both .wait{color:#9198a1}#torinao-both .note.on{color:#d29922}#torinao-both .room{border-color:#3d444d}}`;
 
+// GitHub has rules like these for the page. With them in it, they also hold where it is opened from a file or another site.
+const RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 // GitHub puts this page in as text, where a script does not start by itself. A picture that cannot load starts it.
 function page(data: BothData, name: string): string {
   const packed = gzipSync(JSON.stringify(data), { level: 9 }).toString("base64");
@@ -123,7 +127,8 @@ function page(data: BothData, name: string): string {
   return `<!doctype html>
 <!-- ${data.sides.map(({ label }) => label).join(" and ")} of "${name}", to click through. Made by torinao compare: https://github.com/Ninjax26/torinao
      Everything is in this file, and it sends nothing anywhere. On GitHub, switch from Code to Preview. -->
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Before and after</title></head><body>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Before and after</title>
+<meta http-equiv="Content-Security-Policy" content="${RULES}"></head><body>
 <style>${STYLE}</style>
 <div id="torinao-both"><p class="wait">Loading both versions</p></div>
 <script type="text/plain" id="torinao-data">${packed}</script>
