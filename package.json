@@ -1,7 +1,7 @@
 {
   "name": "torinao",
   "version": "0.9.0",
-  "description": "Films your web app again every time the design changes, and updates your README. Turns a recording into a live demo without a server.",
+  "description": "Record your web app once: README films that follow your design, a live demo without a server, and old and new side by side on pull requests.",
   "type": "module",
   "bin": {
     "torinao": "dist/cli.js"

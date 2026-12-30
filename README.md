@@ -1,17 +1,22 @@
-<a href="https://ninjax26.github.io/torinao/"><img alt="torinao: your UI changes, your screenshots follow" src="docs/banner.png" width="100%"></a>
+<a href="https://ninjax26.github.io/torinao/"><img alt="torinao: record your app once, everything else follows" src="docs/banner.png" width="100%"></a>
 
 [![Tests](https://github.com/Ninjax26/torinao/actions/workflows/test.yml/badge.svg)](https://github.com/Ninjax26/torinao/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f6b4a)](LICENSE)
 ![Works on macOS, Linux and Windows](https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-2456e6)
 
-**Use your app once. Torinao films it again every time the design changes, and puts the new film in your README.
-The same recording can also become a live demo that anyone can click through, with no signup and no server.**
+**Record your app once. From that one recording you get:**
+
+- **README films that follow your design.** They are made again every time it changes.
+- **A live demo with no server.** People click and type by themselves, with no signup.
+- **Old and new, side by side, on a pull request.** Click in one version, and the other follows.
 
 <a href="https://ninjax26.github.io/torinao-pages-test/"><img alt="Try the live demo" src="docs/live-demo.svg" height="40"></a>
+<a href="https://ninjax26.github.io/torinao/compare.html"><img alt="Use old and new at once" src="docs/compare.svg" height="40"></a>
 
-That is a small app whose server is switched off. [Make one for your app](#give-your-app-a-live-demo).
+Both open a small sample app whose server is switched off. Make them for yours: [live demo](#give-your-app-a-live-demo),
+[side by side](#compare-two-versions-by-clicking).
 
-[Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
+[Website](https://ninjax26.github.io/torinao/) · [49-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
 
 ![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
 
@@ -182,6 +187,9 @@ demo:
 It works for apps that build to plain files, as most React, Vue, Svelte and Angular apps do. See [the limits](#what-it-cannot-do-yet).
 
 ## Compare two versions by clicking
+
+[Try one first](https://ninjax26.github.io/torinao/compare.html): add a tea called Oolong on one side, or remove Assam. The same page
+is on [this pull request](https://github.com/Ninjax26/torinao-pages-test/pull/1), in its Artifacts tab.
 
 ```sh
 npx torinao compare workspace --pr
