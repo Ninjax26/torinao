@@ -254,11 +254,15 @@ export function boxed(input: FrameInput): Box {
   // There is no real pointer to hold on to here.
   const capture = Element.prototype.setPointerCapture; Element.prototype.setPointerCapture = function (id) { try { capture.call(this, id); } catch { /* the app goes on without */ } };
 
-  const press = async (el: HTMLElement) => {
+  // again finds the same thing once more, for when the page draws it anew while it is held down.
+  const press = async (el: HTMLElement, again: () => Element | string = () => el, tries = 4): Promise<void> => {
     const { left, top, width, height } = el.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: left + width / 2, clientY: top + height / 2 };
     for (const kind of ["pointermove", "mousemove", "pointerdown", "mousedown", "pointerup", "mouseup"]) {
       // A finger needs a moment too, and some lists only then know that they were opened.
-      if (kind === "pointerup") await new Promise(done => setTimeout(done, 50));
+      if (kind === "pointerup") {
+        await new Promise(done => setTimeout(done, 50));
+        if (!el.isConnected && tries) { const next = again(); if (typeof next !== "string" && next.isConnected) return await press(next as HTMLElement, again, tries - 1); }
+      }
       const go = el.dispatchEvent(new (/^p/.test(kind) ? PointerEvent : MouseEvent)(kind, { ...at, pointerType: "mouse", isPrimary: true, buttons: /down/.test(kind) ? 1 : 0 } as PointerEventInit));
       if (kind === "mousedown" && go) { const able = el.closest<HTMLElement>("a[href],button,input,select,textarea,summary,[tabindex],[contenteditable]"); if (able) able.focus(); else hold(null); }
     }
@@ -279,7 +283,7 @@ export function boxed(input: FrameInput): Box {
     if (typeof found === "string") { if (act.kind !== "key") tell({ missed: found }); return; }
     const el = found as HTMLElement;
     if ((el as HTMLButtonElement).disabled && act.kind !== "key") return tell({ missed: `“${act.what.name}” cannot be used` });
-    if (act.kind === "click") { el.scrollIntoView({ block: "nearest" }); await press(el); }
+    if (act.kind === "click") { el.scrollIntoView({ block: "nearest" }); await press(el, () => look(act.what)); }
     else if (act.kind === "type") { if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) enter(el as HTMLInputElement, act.value); }
     else if (act.kind === "write") { el.textContent = act.value; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }
     else if (act.kind === "choose") { const list = el as HTMLSelectElement, option = [...list.options ?? []].find(({ label }) => label === act.value); if (!option) return tell({ missed: `“${act.what.name}” has no “${act.value}”` }); list.value = option.value; for (const kind of ["input", "change"]) list.dispatchEvent(new Event(kind, { bubbles: true })); }

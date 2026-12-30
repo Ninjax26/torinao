@@ -59,6 +59,9 @@ const shut = () => { menu?.remove(); menu = null; };
 opener.addEventListener("pointerdown", () => { menu = document.createElement("div"); menu.setAttribute("role", "listbox"); menu.innerHTML = '<div role="option" tabindex="-1">Green</div><div role="option" tabindex="-1">Black</div>'; document.body.append(menu); setTimeout(() => menu?.children[0].focus());
   for (const item of menu.children) item.addEventListener("pointerup", () => { say("Kind: " + item.textContent); shut(); }); menu.addEventListener("keydown", event => { if (event.key === "Escape") shut(); }); });
 addEventListener("blur", event => { if (event.target === window) shut(); });
+// Drawn anew while the other side presses it. One listener is for the whole box, as in React.
+let count = 0; const busy = document.body.appendChild(document.createElement("div")), fresh = () => { busy.innerHTML = "<button>Count</button>"; }; fresh(); document.body.append(Object.assign(document.createElement("p"), { id: "count" }));
+busy.addEventListener("pointerdown", event => { if (!event.isTrusted && !busy.calm) { busy.calm = true; setTimeout(fresh, 15); setTimeout(() => { busy.calm = false; }, 60); } }); busy.addEventListener("click", event => { if (event.target.tagName === "BUTTON") document.getElementById("count").textContent = "Counted " + ++count; });
 localStorage.setItem("seen", "yes"); draw();`,
 });
 const old = app({ send: "Add tea", order: "teas" }), fresh = app({ send: "Save", order: "[...teas].reverse()", extra: "<button>Export</button>" });
@@ -126,6 +129,10 @@ test("the side that follows does not take the keyboard away, so menus stay open"
   await page.keyboard.press("Escape"); for (const side of [was, now]) await side.locator("[role=option]").first().waitFor({ state: "detached" });
   await was.getByRole("button", { name: "Kind" }).click(); await now.getByRole("option", { name: "Black" }).waitFor(); await was.getByRole("option", { name: "Black" }).click();
   for (const side of [was, now]) { await side.getByText("Kind: Black").waitFor(); assert.equal(await options(side), 0); }
+}));
+test("a click is not lost when the page draws the button anew in that moment", () => look(async ({ was, now }) => {
+  for (let i = 0; i < 3; i++) await now.getByRole("button", { name: "Count" }).click();
+  for (const side of [now, was]) await side.getByText("Counted 3").waitFor({ timeout: 6000 });
 }));
 test("says what the other version does not have, and presses nothing instead", () => look(async ({ was, now, shell }) => {
   await now.getByRole("button", { name: "Export" }).click(); await shell.getByText("Before: there is no “Export”.").waitFor();
