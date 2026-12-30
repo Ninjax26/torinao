@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import * as engines from "playwright";
 import { makeBoth } from "../dist/both.js";
@@ -169,6 +170,27 @@ test("it is tried under GitHub's rules, and a renamed button is a note and not a
   const steps = "    steps:\n      - type: { into: New tea, text: Oolong }\n      - click: Export\n      - click: Save\n      - wait: Added Oolong\n      - click: Add tea\n", { root, config } = await project(steps);
   const { file } = await makeBoth(root, config, "teas", { before: "old", out: "both.html", say() {} }), tried = await testBoth(await readFile(file, "utf8"), config.shots[0], root);
   assert.equal(tried.done, 4); assert.match(tried.stopped, /step 5 \(click: Add tea\): could not find "Add tea"/); assert.deepEqual(tried.missed.sort(), ["there is no “Export”", "there is no “Save”"]);
+});
+
+test("what the server sent stays data, and no version can reach the page around it", async () => {
+  const text = "Tea </script><script>window.ran=1;parent.document.title=1</script><img src=x onerror=window.ran=2> <!-- <script> ' \u2028 \\", { root, config } = await project();
+  await put(root, { ".torinao/teas.json": JSON.stringify({ ...saved, local: [{ name: "note", value: text }], answers: [{ method: "GET", url: "http://localhost:3000/api/x", ...json({ text }) }] }) });
+  const show = `<!doctype html><html><head><title>x</title></head><body><p id="a"></p><p id="b"></p><script type="module">document.getElementById("a").textContent = (await (await fetch("/api/x")).json()).text; document.getElementById("b").textContent = localStorage.getItem("note"); window.done = 1;</script></body></html>`;
+  await put(join(root, "plain"), { "index.html": show });
+  const { file } = await makeBoth(root, config, "teas", { before: "plain", after: "plain", out: "both.html", say() {} }), context = await browser.newContext(), page = await context.newPage(), asked = [], blocked = [];
+  // Chrome also names what its rules stopped before it went out.
+  context.on("requestfinished", request => { if (/^http/.test(request.url())) asked.push(request.url()); }); context.on("requestfailed", request => { if (/^http/.test(request.url())) (request.failure()?.errorText === "csp" ? blocked : asked).push(request.url()); });
+  // Here the page is opened as a file, without the frame GitHub puts around it.
+  try {
+    await page.goto(pathToFileURL(file).href);
+    for (const name of ["Before", "After"]) {
+      const side = page.frameLocator(`iframe[title="${name}"]`).locator("body"); await side.getByText("Tea").first().waitFor();
+      assert.deepEqual(await side.evaluate(() => [document.getElementById("a").textContent, document.getElementById("b").textContent, window.ran]), [text, text, undefined]);
+      assert.equal(await side.evaluate(() => { try { return Boolean(Object.getOwnPropertyDescriptor(window, "parent").get.call(window).document); } catch { return false; } }), false);
+      await side.evaluate(() => { document.body.append(Object.assign(new Image(), { src: "https://elsewhere.test/seen.png" })); }); await page.waitForTimeout(200);
+    }
+    assert.equal(await page.title(), "Before and after"); assert.deepEqual(asked, []);
+  } finally { await context.close(); }
 });
 
 const run = (cwd, ...args) => new Promise(done => execFile(process.execPath, [join(import.meta.dirname, "../dist/cli.js"), ...args], { cwd }, (error, out, err) => done({ code: error?.code ?? 0, text: out + err })));

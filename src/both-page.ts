@@ -306,7 +306,9 @@ export async function shell(boxedText: string) {
 
   const panes = data.sides.map(side => {
     const pane = make("div", "pane"), head = make("div", "head"), label = make("b", "", side.label), where = make("span", "where"), room = make("div", "room"), frame = make("iframe", "");
-    frame.title = side.label; head.append(label, where); room.append(frame); pane.append(head, room); stage.append(pane);
+    frame.title = side.label;
+    // The app is kept apart from this page, also where there is no frame of GitHub around it.
+    frame.setAttribute("sandbox", "allow-scripts"); head.append(label, where); room.append(frame); pane.append(head, room); stage.append(pane);
     const start = new URL(side.start, side.origin).href, home = new URL(side.base, side.origin).href;
     let ready = false; const held: unknown[] = [];
     const open = (address: string, kept: [string, string][] | null) => {

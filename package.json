@@ -1,6 +1,6 @@
 {
   "name": "torinao",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Record your web app once: README films that follow your design, a live demo without a server, and old and new side by side on pull requests.",
   "type": "module",
   "bin": {

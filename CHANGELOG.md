@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.1
+
+### Security
+
+- **Side by side: text from your server could run as code.** If a saved answer contained `</script>`, for example in a comment that
+  someone else had written, the rest of it became part of the page. On a pull request it stayed inside GitHub's own frame.
+  Opened as a file or on a website, it could change the page. If you made such a page with 0.9.0 and put it somewhere yourself,
+  make it again. Pages on pull requests are made again with the next push. Live demos were not affected.
+- Each version now runs in a frame of its own that cannot reach the page around it, and the page has rules that keep it from
+  loading or sending anything.
+
 ## 0.9.0
 
 ### Added
