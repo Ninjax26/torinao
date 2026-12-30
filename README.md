@@ -7,6 +7,10 @@
 **Use your app once. Torinao films it again every time the design changes, and puts the new film in your README.
 The same recording can also become a live demo that anyone can click through, with no signup and no server.**
 
+<a href="https://ninjax26.github.io/torinao-pages-test/"><img alt="Try the live demo" src="docs/live-demo.svg" height="40"></a>
+
+That is a small app whose server is switched off. [Make one for your app](#give-your-app-a-live-demo).
+
 [Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
 
 ![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
@@ -104,6 +108,9 @@ server and no paid AI calls**, here or on GitHub, and shows the same data every 
 - New features ask new questions. If your app wants an answer that was not saved, Torinao says so, and you record again.
 
 ## Give your app a live demo
+
+[Try one first](https://ninjax26.github.io/torinao-pages-test/): add a tea called Oolong, or remove Assam. GitHub Pages hosts it, and
+[this repository](https://github.com/Ninjax26/torinao-pages-test) has everything that makes it.
 
 ```sh
 npm run build          # or however you build your app
