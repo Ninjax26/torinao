@@ -101,6 +101,25 @@ test("the visitor is told what they can do instead", () => visit(async page => {
   await page.getByRole("button", { name: "Add" }).click();
   await page.getByText("This demo only has what was recorded. Try: “Milk” or “Bread”").waitFor();
 }));
+// What an app leaves behind when it did not expect a failed answer.
+const failing = (page, left) => page.evaluate(async ([url, left]) => { await fetch(url, { method: "POST", body: '{"id":"0b0f8f3e-1111-4222-8333-444455559999","name":"Coffee"}' }); document.body.innerHTML = left; }, [`${API}/items`, left]);
+const card = page => page.locator("torinao-demo section");
+test("when the app stops at something nobody recorded, the visitor is told why and can start over", async () => {
+  for (const left of ['<div id="root"></div>', "<h1>This page couldn\u2019t load</h1><button>Reload</button>", "<h2>Unexpected Application Error!</h2><pre>e.map is not a function</pre>"]) await visit(async page => {
+    await add(page, "Milk"); assert.deepEqual(await items(page), ["Tea", "Milk"]);
+    await failing(page, left); await card(page).waitFor();
+    assert.match(await card(page).innerText(), /not part of this demo[^]*Try: [^]*Milk/); assert.equal(await page.locator("torinao-demo p").isVisible(), false);
+    await Promise.all([page.waitForEvent("load"), page.keyboard.press("Enter")]);
+    await page.getByRole("heading", { name: "Shop" }).waitFor(); assert.equal(await card(page).isVisible(), false); assert.deepEqual(await items(page), ["Tea"]);
+  });
+});
+test("an app that goes on is left alone", () => visit(async page => {
+  await failing(page, "<h1>Shop</h1><p>Could not add Coffee</p>"); await page.waitForTimeout(1600); assert.equal(await card(page).isVisible(), false);
+  // Empty only for a moment, as between two pages.
+  await failing(page, ""); await page.waitForTimeout(400); await page.evaluate(() => { document.body.innerHTML = "<h1>Next page</h1>"; }); await page.waitForTimeout(1300); assert.equal(await card(page).isVisible(), false);
+  // It was only slow: the note goes away again.
+  await failing(page, ""); await card(page).waitFor(); await page.evaluate(() => { document.body.innerHTML = "<h1>Here at last</h1>"; }); await card(page).waitFor({ state: "hidden" });
+}));
 test("asking again shows progress, and stand-ins, files, errors and empty answers work", () => visit(async page => {
   await add(page, "Bread");
   assert.deepEqual([(await get(page, "/job")).body, (await get(page, "/job")).body, (await get(page, "/job")).body], ['"waiting"', '"done"', '"done"']);

@@ -162,29 +162,54 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   };
 
   // ---- Small notes for the visitor.
-  let touched = 0, box: ShadowRoot | null = null, timer = 0;
+  let touched = 0, box: ShadowRoot | null = null, timer = 0, watch = 0;
   for (const kind of ["pointerdown", "keydown", "submit"]) addEventListener(kind, event => { if (event.isTrusted) touched = performance.now(); }, true);
   const note = (text: string) => {
     if (!box) return;
     const line = box.querySelector("p")!; line.textContent = text; line.hidden = false;
     clearTimeout(timer); timer = window.setTimeout(() => { line.hidden = true; }, 6000);
   };
+  // Many apps do not expect a failed answer. They stop, and leave an empty page or the crash page of
+  // Next.js or React Router, where nothing can be clicked. Then this says why, and offers a way back.
+  const CRASHED = /^(This page couldn.t load|Application error: a client-side exception|Unexpected Application Error!)/;
+  const stopped = () => {
+    if (document.querySelectorAll("body *").length > 300) return false;
+    const text = document.body.innerText.trim();
+    return text ? CRASHED.test(text) : ![...document.querySelectorAll("canvas,img,svg,video,iframe,input")].some(el => el.getClientRects().length);
+  };
+  const lookout = (hint: string) => {
+    const end = performance.now() + 6000; let since = 0;
+    clearInterval(watch);
+    watch = window.setInterval(() => {
+      const card = box?.querySelector("section"); if (!card || !document.body) return;
+      if (!stopped()) { since = 0; card.hidden = true; if (performance.now() > end) clearInterval(watch); return; }
+      // An app may be empty for a moment while it goes from one page to the next.
+      since ||= performance.now(); if (!card.hidden || performance.now() - since < 900) return;
+      card.querySelector("strong")!.textContent = "The app stopped here, because that is not part of this demo."; card.querySelector("span")!.textContent = hint; card.hidden = false; box!.querySelector("p")!.hidden = true;
+      card.querySelector("button")!.focus({ preventScroll: true });
+    }, 150);
+  };
   const frame = () => {
     const host = document.createElement("torinao-demo"), sheet = new CSSStyleSheet();
     box = host.attachShadow({ mode: "open" });
     sheet.replaceSync(`:host{all:initial;font:13px/1.45 system-ui,sans-serif}[hidden]{display:none!important}
-      p,div{position:fixed;z-index:2147483647;background:#17181b;color:#f4f4f2;box-shadow:0 2px 12px #0004}
+      p,div,section{position:fixed;z-index:2147483647;background:#17181b;color:#f4f4f2;box-shadow:0 2px 12px #0004}
       p{top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(420px,calc(100vw - 48px));box-sizing:border-box;margin:0;padding:10px 14px;border-radius:8px}
+      section{top:50%;left:50%;transform:translate(-50%,-50%);width:max-content;max-width:min(380px,calc(100vw - 32px));box-sizing:border-box;padding:20px 22px;border-radius:10px;text-align:center;font-size:14px}
+      strong,span{display:block;text-wrap:balance}span{margin-top:6px;color:#c9c9c4;overflow-wrap:anywhere}section button{margin-top:16px;padding:7px 16px;background:#f4f4f2;color:#17181b;font-weight:600}section button:hover,section button:focus-visible{background:#fff;outline:2px solid #fff;outline-offset:2px}
       div{left:50%;bottom:0;transform:translateX(-50%);display:inline-flex;align-items:center;gap:2px;padding:2px 3px;border-radius:6px 6px 0 0;font-size:11px;white-space:nowrap;width:max-content;max-width:calc(100vw - 12px);box-sizing:border-box;flex-wrap:wrap;justify-content:center}
       button,a{all:unset;cursor:pointer;padding:1px 7px;border-radius:4px}a{text-decoration:underline;text-underline-offset:2px}button:hover,button:focus-visible,a:hover,a:focus-visible{background:#fff2}`);
     box.adoptedStyleSheets = [sheet];
     const line = document.createElement("p"), pill = document.createElement("div"), button = (text: string, act: () => void) => { const made = document.createElement("button"); made.textContent = text; made.onclick = act; return made; };
     line.hidden = true; line.setAttribute("role", "status");
+    const again = () => { try { real?.removeItem(KEEP); } catch { /* nothing was kept */ } location.assign(home.href); };
+    const card = document.createElement("section");
+    card.hidden = true; card.setAttribute("role", "alert"); card.append(document.createElement("strong"), document.createElement("span"), button("Start over", again));
     // It says what this is, then makes itself small, because it lies on top of the app.
     const to = (text: string, href: string) => { const made = document.createElement("a"); made.textContent = text; made.href = href; made.target = "_blank"; made.rel = "noopener"; return made; };
-    const more: HTMLElement[] = [button("Start over", () => { try { real?.removeItem(KEEP); } catch { /* nothing was kept */ } location.assign(home.href); }), ...(data.credit ? [to("Made with Torinao", "https://github.com/Ninjax26/torinao")] : []), button("Hide", () => { pill.hidden = true; })];
+    const more: HTMLElement[] = [button("Start over", again), ...(data.credit ? [to("Made with Torinao", "https://github.com/Ninjax26/torinao")] : []), button("Hide", () => { pill.hidden = true; })];
     const name = button("", () => open(more[0].hidden)), open = (yes: boolean) => { name.textContent = yes ? "Demo with recorded data" : "Demo"; name.setAttribute("aria-expanded", String(yes)); for (const item of more) item.hidden = !yes; };
-    pill.append(name, ...(data.link ? [to(data.link.text, data.link.href)] : []), ...more); box.append(line, pill);
+    pill.append(name, ...(data.link ? [to(data.link.text, data.link.href)] : []), ...more); box.append(line, card, pill);
     // Beside the page rather than in it, because some apps draw the whole page anew.
     document.documentElement.append(host);
     open(first); if (first) setTimeout(() => { if (!pill.matches(":hover, :focus-within")) open(false); }, 7000);
@@ -195,7 +220,9 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   const refuse = (what: string, instead: string[]) => {
     console.info(`Torinao demo: ${what} was not recorded.`);
     const texts = instead.filter(text => /[a-z]{2}/i.test(text) && text.length < 90).slice(0, 3);
-    if (performance.now() - touched < 2500) note(texts.length ? `This demo only has what was recorded. Try: ${texts.map(text => `“${text}”`).join(" or ")}` : "That is not part of this demo.");
+    const tip = texts.length ? `Try: ${texts.map(text => `“${text}”`).join(" or ")}` : "";
+    if (performance.now() - touched < 2500) note(tip ? `This demo only has what was recorded. ${tip}` : "That is not part of this demo.");
+    lookout(tip);
   };
   const wait = (ms: number, signal?: AbortSignal | null) => new Promise<void>((resolve, reject) => {
     const gone = () => { clearTimeout(id); reject(signal!.reason as Error); }, id = setTimeout(() => { signal?.removeEventListener("abort", gone); resolve(); }, ms);
