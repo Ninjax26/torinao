@@ -1,0 +1,31 @@
+name: torinao compare, publish
+description: Shows the page made by torinao compare on the pull request. Never runs your app.
+inputs:
+  token:
+    description: Token used to write to the pull request
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with: { node-version: 22 }
+    - name: Prepare torinao
+      shell: bash
+      working-directory: ${{ github.action_path }}/../..
+      env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1" }
+      run: |
+        npm ci --ignore-scripts --no-audit --no-fund
+        npm run build
+    # Without a page, the next step says where to look.
+    - uses: actions/download-artifact@v8
+      continue-on-error: true
+      with:
+        name: torinao-compare
+        path: ${{ runner.temp }}/torinao-compare
+    - name: Publish
+      shell: bash
+      env:
+        PUBLISH: ${{ github.action_path }}/../../dist/both-publish.js
+        TORINAO_TOKEN: ${{ inputs.token }}
+        TORINAO_PAGE: ${{ runner.temp }}/torinao-compare/before-after.html
+      run: node "$(realpath "$PUBLISH")"

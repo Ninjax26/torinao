@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+### Added
+
+- **`torinao compare --pr` shows the old and the new version of your app on every pull request, and both can be used.** What you
+  click or type in one also happens in the other. It needs no preview server, because the recording answers. The page is in
+  GitHub's new Artifacts tab, and a comment leads to it.
+- Things are found in the other version by their words. If something is not there, or is there more than once, nothing is
+  pressed, and the page says so.
+- `torinao compare --before <folder>` makes the same page on your computer, as one file.
+- Two GitHub Actions for your own workflow: `Ninjax26/torinao/compare@v0` and `Ninjax26/torinao/compare/publish@v0`.
+
+### Fixed
+
+- A live demo did not start inside a frame that is kept apart from its page (`sandbox` without `allow-same-origin`).
+
 ## 0.8.1
 
 ### Fixed

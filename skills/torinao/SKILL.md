@@ -59,6 +59,8 @@ Exit codes: 0 is fine, 1 means that `npx torinao check` found a picture that is 
 
 - `npx torinao demo <name> --pages` prepares a public demo on GitHub Pages. Show the user what it lists as public, and let them
   commit and push it themselves.
+- `npx torinao compare <name> --pr` sets up a page on every pull request where the old and the new version can be used next to each
+  other. The recording has to be committed for it, so the same care applies.
 
 Everything else, such as dark mode, phones, `redact`, live demos (`torinao demo`) and videos (`torinao mp4`):
 https://github.com/Ninjax26/torinao

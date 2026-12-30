@@ -176,7 +176,7 @@ async function buildDemo(folder: string, config: Config, shot: Config["shots"][n
   return base;
 }
 
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".pdf": "application/pdf", ".woff2": "font/woff2", ".woff": "font/woff", ".wasm": "application/wasm" };
+export const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon", ".pdf": "application/pdf", ".woff2": "font/woff2", ".woff": "font/woff", ".wasm": "application/wasm" };
 // Shows the folder the way a static host such as GitHub Pages would.
 export async function serveDemo(folder: string, base: string, port = 0): Promise<{ url: string; close: () => void }> {
   const start = base.startsWith("/") ? base : "/";

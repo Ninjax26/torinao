@@ -21,7 +21,7 @@ async function wait<T>(look: () => Promise<T>, seconds: number): Promise<T> {
   }
 }
 
-async function act(step: Step, page: () => Page, root: string, strict: boolean, note: (text: string) => void): Promise<void> {
+export async function act(step: Step, page: () => Page, root: string, strict: boolean, note: (text: string) => void): Promise<void> {
   const limit = { timeout: 10_000 };
   if (step.kind === "wait") {
     if (typeof step.for === "number") return void await pause(step.for);
