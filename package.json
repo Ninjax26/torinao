@@ -1,6 +1,6 @@
 {
   "name": "torinao",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Films your web app again every time the design changes, and updates your README. Turns a recording into a live demo without a server.",
   "type": "module",
   "bin": {
@@ -36,6 +36,7 @@
   },
   "bugs": "https://github.com/Ninjax26/torinao/issues",
   "dependencies": {
+    "esbuild": "0.28.2",
     "gifenc": "^1.0.3",
     "h264-mp4-encoder": "1.0.12",
     "pixelmatch": "^7.1.0",

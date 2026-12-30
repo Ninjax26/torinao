@@ -1,4 +1,5 @@
 import type { Saved } from "./answers.js";
+import type { Box } from "./both-page.js";
 import type { fakeSockets, matcher } from "./sockets.js";
 
 // file: the answer is a file next to the page. Its body is empty here.
@@ -9,12 +10,12 @@ type Path = { keyPath?: string; keyPathArray?: string[] };
 export type Database = { name: string; version: number; stores: ({ name: string; autoIncrement: boolean; records: { key?: unknown; keyEncoded?: unknown; value?: unknown; valueEncoded?: unknown }[]; indexes: ({ name: string; multiEntry: boolean; unique: boolean } & Path)[] } & Path)[] };
 
 // Runs in the visitor's browser before the app does, and stands in for the server. It is written into
-// a file as text, so it can use nothing from outside itself.
-export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof fakeSockets) {
+// a file as text, so it can use nothing from outside itself. With inPage, it is part of a page that shows two versions.
+export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof fakeSockets, inPage: Box | null = null) {
   type Kept = DemoData["answers"][number];
   const realFetch = window.fetch.bind(window), RealDate = Date, SLOW = /event-stream|ndjson/;
   // The app may live in a folder of the site. This file is at the top of it.
-  const home = new URL(".", (document.currentScript as HTMLScriptElement).src), inside = (url: URL) => url.origin === location.origin && url.pathname.startsWith(home.pathname) ? url.pathname.slice(home.pathname.length) : null;
+  const home = inPage ? new URL(inPage.home) : new URL(".", (document.currentScript as HTMLScriptElement).src), inside = (url: URL) => url.origin === location.origin && url.pathname.startsWith(home.pathname) ? url.pathname.slice(home.pathname.length) : null;
   // The demo lives somewhere else than the app did, so what the app asked of its own server is looked up under that one.
   const serverOf = (url: URL) => url.origin === location.origin && data.app ? new URL(data.app).host : url.host;
 
@@ -84,6 +85,8 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   // ---- The browser's database, where Firebase and others keep the login. The demo has its own, next to the visitor's.
   const PLACE = `torinao-demo ${home.pathname} `, mine = `${PLACE}${state.id} `;
   let factory: IDBFactory | null = null; try { factory = window.indexedDB; } catch { /* it is blocked, so there is nothing to keep apart */ }
+  // A frame that is kept apart has none, although it says so only when asked.
+  if (window.origin === "null") factory = null;
   if (factory) {
     const open = factory.open.bind(factory), drop = factory.deleteDatabase.bind(factory), all = factory.databases?.bind(factory);
     const bytes = (text: string) => Uint8Array.from(atob(text), letter => letter.charCodeAt(0)), ARRAYS: Record<string, new (buffer: ArrayBuffer) => unknown> = { i8: Int8Array, ui8: Uint8Array, ui8c: Uint8ClampedArray, i16: Int16Array, ui16: Uint16Array, i32: Int32Array, ui32: Uint32Array, f32: Float32Array, f64: Float64Array, bi64: BigInt64Array, bui64: BigUint64Array };
@@ -124,14 +127,16 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   }
 
   // Other places where a page can keep something.
-  if (window.caches) {
+  // In a frame that is kept apart, even asking for these is an error.
+  const there = <T>(ask: () => T): T | null => { try { return ask() ?? null; } catch { return null; } };
+  if (there(() => window.caches)) {
     const store = CacheStorage.prototype, { open, has, delete: drop, keys } = store;
     const own = async (list: CacheStorage) => (await keys.call(list)).filter(name => name.startsWith(mine)).map(name => name.slice(mine.length));
     store.open = function (name) { return open.call(this, mine + name); }; store.has = function (name) { return has.call(this, mine + name); };
     store.delete = function (name) { return drop.call(this, mine + name); }; store.keys = function () { return own(this); };
     store.match = async function (request, options) { for (const name of options?.cacheName === undefined ? await own(this) : [options.cacheName]) { const found = await has.call(this, mine + name) && await (await open.call(this, mine + name)).match(request, options); if (found) return found; } return undefined; };
   }
-  if (navigator.storage?.getDirectory) { const top = navigator.storage.getDirectory.bind(navigator.storage); navigator.storage.getDirectory = async () => (await top()).getDirectoryHandle(mine.trim().replace(/[^\w-]+/g, "-"), { create: true }); }
+  if (there(() => navigator.storage?.getDirectory)) { const top = navigator.storage.getDirectory.bind(navigator.storage); navigator.storage.getDirectory = async () => (await top()).getDirectoryHandle(mine.trim().replace(/[^\w-]+/g, "-"), { create: true }); }
   if ("cookieStore" in window) Object.defineProperty(window, "cookieStore", { value: undefined, configurable: true });
 
   // ---- Finding the answer.
@@ -210,6 +215,8 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     const more: HTMLElement[] = [button("Start over", again), ...(data.credit ? [to("Made with Torinao", "https://github.com/Ninjax26/torinao")] : []), button("Hide", () => { pill.hidden = true; })];
     const name = button("", () => open(more[0].hidden)), open = (yes: boolean) => { name.textContent = yes ? "Demo with recorded data" : "Demo"; name.setAttribute("aria-expanded", String(yes)); for (const item of more) item.hidden = !yes; };
     pill.append(name, ...(data.link ? [to(data.link.text, data.link.href)] : []), ...more); box.append(line, card, pill);
+    // That page has a bar of its own.
+    if (inPage) pill.hidden = true;
     // Beside the page rather than in it, because some apps draw the whole page anew.
     document.documentElement.append(host);
     open(first); if (first) setTimeout(() => { if (!pill.matches(":hover, :focus-within")) open(false); }, 7000);
@@ -332,20 +339,20 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
 
   const asked = sockets(data.sockets ?? [], match(() => JSON.stringify([all, data.sockets])), { after: state.at, pace: true, own: false, missing: (path, instead) => refuse(`live connection ${path}`, instead) });
   navigator.sendBeacon = () => true;
-  if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});
+  if (there(() => navigator.serviceWorker)) navigator.serviceWorker.register = () => new Promise(() => {});
 
   // Pictures and documents are asked for by the page itself and not by code. Recorded ones come from their files.
   const kept = all.filter(item => item.file && item.method === "GET").map(item => ({ url: new URL(item.url), file: item.file! }));
   const swap = (address: string): string => {
     let url: URL; try { url = new URL(address, document.baseURI); } catch { return address; }
     if (!/^https?:$/.test(url.protocol)) return address;
-    const local = inside(url), path = local === null ? url.pathname : "/" + local; if (local !== null && isBuilt(local)) return address;
+    const local = inside(url), path = local === null ? url.pathname : "/" + local; if (local !== null && isBuilt(local)) return inPage?.show(local) ?? address;
     const fits = kept.filter(item => samePath(item.url.pathname, path) && !differ(Object.fromEntries(item.url.searchParams), Object.fromEntries(url.searchParams))?.length);
     const found = fits.find(item => item.url.host === serverOf(url)) ?? fits[0];
-    return found ? new URL(found.file, home).href : address;
+    return found ? inPage?.show(found.file) ?? new URL(found.file, home).href : address;
   };
   const swapSet = (list: string) => { for (const part of list.split(/,\s+/)) { const address = part.trim().split(/\s+/)[0], next = swap(address); if (next !== address) return next; } return list; };
-  if (kept.length) {
+  if (kept.length || inPage) {
     const change = (name: string, value: string) => name === "srcset" ? swapSet(value) : swap(value), SHOWN = "img,source,video,audio,iframe,embed,object";
     for (const [kind, name] of [[HTMLImageElement, "src"], [HTMLImageElement, "srcset"], [HTMLSourceElement, "src"], [HTMLSourceElement, "srcset"], [HTMLMediaElement, "src"], [HTMLVideoElement, "poster"], [HTMLIFrameElement, "src"], [HTMLEmbedElement, "src"], [HTMLObjectElement, "data"]] as const) {
       const own = Object.getOwnPropertyDescriptor(kind.prototype, name)!;
@@ -366,6 +373,7 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     const page = data.page.replace(/^\//, ""), file = page.split(/[?#]/)[0];
     // Some apps have a file for every page. Others have one, which finds the page by its address.
     if (file && isBuilt(file)) location.replace(home.pathname + page);
-    else history.replaceState(null, "", home.pathname + page);
+    // A frame that is kept apart may not change its address in every browser. The app then begins at its first page.
+    else try { history.replaceState(null, "", home.pathname + page); } catch { /* so it does */ }
   }
 }

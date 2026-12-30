@@ -11,7 +11,7 @@ The same recording can also become a live demo that anyone can click through, wi
 
 That is a small app whose server is switched off. [Make one for your app](#give-your-app-a-live-demo).
 
-[Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
+[Website](https://ninjax26.github.io/torinao/) · [30-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
 
 ![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
 
@@ -180,6 +180,36 @@ demo:
 ```
 
 It works for apps that build to plain files, as most React, Vue, Svelte and Angular apps do. See [the limits](#what-it-cannot-do-yet).
+
+## Compare two versions by clicking
+
+```sh
+npx torinao compare workspace --pr
+```
+
+From then on, every pull request shows the old and the new version of your app next to each other, and people can use both.
+What they click or type in one also happens in the other. There is **no preview server, no test database and no login**, because
+the recording answers instead of your server.
+
+The command writes `.github/workflows/torinao-compare.yml`. Commit it together with the recording. On a pull request, GitHub then
+builds both versions, puts them into one page, and a comment leads to it.
+
+- **The page is in GitHub's new Artifacts tab,** which GitHub still calls a preview. Everyone who wants to see it turns it on once:
+  profile picture, Feature preview, Pull Request Artifacts. GitHub may still change how it works.
+- **Things are found by their words,** not by their place. If you renamed "Add tea" to "Save", nothing is pressed in the other
+  version, and the page says what is missing there. Then you can go on in each one by itself.
+- **Only what you recorded works,** as in a [live demo](#give-your-app-a-live-demo), and everyone who can see your pull requests can
+  read what is in the recording.
+- **What GitHub's page does not allow:** anything from another site, such as fonts or scripts from a CDN, videos and sound,
+  frames, web workers, WebAssembly and IndexedDB, which Firebase uses for its login. A page can have up to 16 MB.
+- It needs an app that builds to plain files. Tried with React Router, Next.js (static export), Vue Router, SvelteKit, Astro and
+  Radix components, in Chrome, Firefox and Safari's engine. Pull requests from forks are left out.
+
+**Without GitHub,** give it the built old version. The page it makes opens in any browser and can be sent to someone:
+
+```sh
+npx torinao compare workspace --before ../old-version/dist
+```
 
 ## Pages behind a server login
 

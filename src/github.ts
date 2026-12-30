@@ -6,11 +6,11 @@ export type TreeItem = { path: string; mode: "100644"; type: "blob"; sha: string
 export class GitHub {
   constructor(readonly repo: string, private readonly token: string, private readonly api = "https://api.github.com") {}
 
-  private async send(method: string, path: string, body?: unknown, accept = "application/vnd.github+json"): Promise<Response> {
+  private async send(method: string, path: string, body?: unknown, accept = "application/vnd.github+json", version = "2022-11-28"): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       const response = await fetch(`${this.api}/repos/${this.repo}${path}`, {
         method, body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { accept, authorization: `Bearer ${this.token}`, "content-type": "application/json", "user-agent": "torinao", "x-github-api-version": "2022-11-28" },
+        headers: { accept, authorization: `Bearer ${this.token}`, "content-type": "application/json", "user-agent": "torinao", "x-github-api-version": version },
       }).catch((error: Error) => { if (attempt >= 4) throw error; return null; });
       if (response?.ok) return response;
       if (response && (response.status < 500 && response.status !== 429 || attempt >= 4)) {
@@ -38,6 +38,9 @@ export class GitHub {
   commit = async (message: string, tree: string, parents: string[]): Promise<string> => (await this.json("POST", "/git/commits", { message, tree, parents })).sha;
   move = (branch: string, sha: string, force = false) => this.json("PATCH", `/git/refs/heads/${this.at(branch)}`, { sha, force });
   create = (branch: string, sha: string) => this.json("POST", "/git/refs", { ref: `refs/heads/${branch}`, sha });
+
+  // Puts a page into the Artifacts tab of a pull request, or a new version of it. Gives back the number in its address.
+  artifact = async (pull: number, name: string, html: string, commit: string): Promise<number> => (await (await this.send("PUT", `/pulls/${pull}/artifacts/${encodeURIComponent(name)}`, { type: "embedded_html", body: html, commit_oid: commit }, undefined, "2026-03-10")).json()).number;
 
   // Keeps one comment per pull request and changes it, so a busy pull request is not flooded.
   async comment(issue: number, marker: string, body: string | null, otherwise: string) {

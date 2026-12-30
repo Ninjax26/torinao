@@ -225,6 +225,11 @@ test("works where storage is blocked, such as in a frame on another site", async
   const page = await browser.newPage(); await page.addInitScript(() => { for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { configurable: true, get() { throw new DOMException("blocked", "SecurityError"); } }); });
   try { await page.goto(demo.url); assert.equal(await page.evaluate(() => window.ready.local), "dark"); assert.deepEqual(await items(page), ["Tea"]); } finally { await page.close(); }
 });
+test("works in a frame that is kept apart from everything, as some sites show pages of others", async () => {
+  const context = await browser.newContext(), page = await context.newPage(), errors = []; page.on("pageerror", error => errors.push(error.message));
+  await page.setContent(`<iframe sandbox="allow-scripts" src="${demo.url}"></iframe>`); const frame = page.frameLocator("iframe");
+  try { await frame.getByRole("button", { name: "Start over" }).first().waitFor(); assert.deepEqual(errors, []); } finally { await context.close(); }
+});
 test("finds where the app expects to live", () => {
   const files = ["index.html", "assets/a.js", "a.js"];
   assert.equal(baseOf('<script src="/assets/a.js">', files), "/"); assert.equal(baseOf('<script src="/x/y/assets/a.js?v=1">', files), "/x/y/");

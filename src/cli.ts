@@ -5,6 +5,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureBrowser, INSTALL } from "./browser.js";
 import { cleanFiles } from "./again.js";
+import { makeBoth } from "./both.js";
+import { setupCompare } from "./both-setup.js";
+import { testBoth } from "./both-test.js";
 import { ConfigError, fileNames, loadConfig, type Shot } from "./config.js";
 import { makeDemo, serveDemo } from "./demo.js";
 import { DemoBroken, testDemo } from "./demo-test.js";
@@ -24,6 +27,8 @@ const HELP = `torinao: your README screenshots, always up to date.
                      Film your own use of the app: sign in, click around, stop. Works without a login afterwards
   torinao demo [name]
                      Turn that recording into a live demo of your app that needs no server
+  torinao compare [name]
+                     Put the old and the new version of your app next to each other, to click through without a server
   torinao mp4 <name>
                      Turn a finished film into an MP4, for X and other places that want one
   torinao clean [name]
@@ -51,9 +56,16 @@ For demo:
   --out <folder>        Where to put the demo (default: demo-site)
   --pages               Also set up GitHub Pages, so that the demo is online and made again on every push
   --at <path>           Where it will be on the site, such as /my-project/
-  --no-test             Do not try the demo after making it`;
+  --no-test             Do not try the demo after making it
 
-const COMMANDS = ["init", "record", "demo", "mp4", "clean", "run", "check"];
+For compare:
+  --pr                  Set up GitHub, so that every pull request shows both versions
+  --before <folder>     The built old version
+  --build <folder>      The built new version, if torinao does not find it
+  --out <file>          Where to put the page (default: before-after.html)
+  --no-test             Do not try the page after making it`;
+
+const COMMANDS = ["init", "record", "demo", "compare", "mp4", "clean", "run", "check"];
 // Light and dark have the same steps, so a note about one is given once.
 const said = new Set<string>();
 const reasons = { same: "same", new: "new", size: "changed", pixels: "changed" };
@@ -82,7 +94,7 @@ async function tryDemo(folder: string, base: string, shot: Shot, must: boolean) 
 }
 
 async function main() {
-  const options = { build: { type: "string" }, out: { type: "string", default: "demo-site" }, from: { type: "string" }, start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, pages: { type: "boolean" }, at: { type: "string" }, "no-test": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } } as const;
+  const options = { build: { type: "string" }, out: { type: "string" }, before: { type: "string" }, pr: { type: "boolean" }, from: { type: "string" }, start: { type: "string" }, url: { type: "string" }, "no-action": { type: "boolean" }, pages: { type: "boolean" }, at: { type: "string" }, "no-test": { type: "boolean" }, config: { type: "string", short: "c", default: "shots.yml" }, report: { type: "string" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } } as const;
   const { values, positionals } = (() => {
     try { return parseArgs({ allowPositionals: true, options }); } catch (error) {
       const unknown = /^Unknown option '(-[^']*)'/.exec((error as Error).message)?.[1]; if (!unknown) throw error;
@@ -118,12 +130,30 @@ async function main() {
     if (!positionals[1] && recorded.length > 1) throw new ConfigError(`Which recording? For example: torinao demo ${name}\nThere are: ${recorded.join(", ")}`);
     if (values.at !== undefined && !/^\/([\w.~%-]+\/)*$/.test(values.at)) throw new ConfigError("--at is a path with a / on both ends, such as /my-project/.");
     const online = values.pages ? await pages(dirname(path), path, config, config.shots.find(shot => shot.name === name) ?? config.shots[0], { build: values.build, test: !values["no-test"] }) : null;
-    const { folder, base } = await makeDemo(dirname(path), config, name, { build: values.build, out: values.out, at: values.at, say, check: values["no-test"] ? undefined : (folder, base, shot) => tryDemo(folder, base, shot, values.at !== undefined) });
+    const { folder, base } = await makeDemo(dirname(path), config, name, { build: values.build, out: values.out ?? "demo-site", at: values.at, say, check: values["no-test"] ? undefined : (folder, base, shot) => tryDemo(folder, base, shot, values.at !== undefined) });
     await online?.write(say);
     // On GitHub and in scripts nobody is there to look at it.
     if (process.env.CI || !process.stdout.isTTY) return;
     const { url } = await serveDemo(folder, base);
-    return console.log(`\nTry it at ${url}\nPress Ctrl+C to stop.${online ? "" : " To put it online, upload that folder to any host for static sites, or use --pages for GitHub Pages."}\nIf you do not want it in git, add ${values.out} to .gitignore.`);
+    return console.log(`\nTry it at ${url}\nPress Ctrl+C to stop.${online ? "" : " To put it online, upload that folder to any host for static sites, or use --pages for GitHub Pages."}\nIf you do not want it in git, add ${values.out ?? "demo-site"} to .gitignore.`);
+  }
+  if (command === "compare") {
+    const recorded = config.shots.filter(shot => shot.answers).map(({ name }) => name), name = positionals[1] ?? recorded[0], shot = config.shots.find(shot => shot.name === name);
+    if (!name) throw new ConfigError("Record your app first, for example: torinao record workspace");
+    if (!positionals[1] && recorded.length > 1) throw new ConfigError(`Which recording? For example: torinao compare ${name}\nThere are: ${recorded.join(", ")}`);
+    if (!shot?.answers) throw new ConfigError(shot ? `"${name}" has no saved answers, so the app cannot run without its server. Record it: torinao record <a new name>` : `shots.yml has no shot called "${name}".${didYouMean(name, recorded)} Record it first: torinao record ${name}`);
+    if (values.pr && values.before) throw new ConfigError("With --pr, GitHub builds the old version itself, so leave out --before.");
+    if (!values.pr && !values.before) throw new ConfigError(`Two versions are needed. To show them on every pull request: torinao compare ${name} --pr\nTo make the page here: torinao compare ${name} --before <folder with the built old version>`);
+    if (values.pr) return await setupCompare(dirname(path), path, shot, values.build, text => console.log(text));
+    const { file, bytes } = await makeBoth(dirname(path), config, name, { before: values.before, after: values.build, out: values.out ?? "before-after.html", say, check: values["no-test"] ? undefined : async html => {
+      await ensureBrowser(say);
+      say("\n  Trying the new version the way it was recorded, and watching whether the old one follows.");
+      const { steps, done, stopped, missed } = await testBoth(html, shot, process.cwd());
+      if (stopped && !done && /stays empty/.test(stopped)) throw new ConfigError(`The page does not work yet: ${stopped}\nTo make it anyway, add --no-test.`);
+      say(stopped ? `${done} of ${steps} steps work in the new version, then ${stopped}\n  If that was renamed on purpose, change it in shots.yml. The page is made all the same.` : `It works: ${steps} of ${steps} steps, without a server.`);
+      for (const item of missed.slice(0, 5)) say(`In the old version, ${item}.`);
+    } });
+    return console.log(`\nMade ${values.out ?? basename(file)} (${bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`}). Open it in a browser. Everything in it can be read by whoever has the file.`);
   }
   if (command === "clean") return await cleanFiles(dirname(path), config, positionals[1], say);
   if (command === "mp4") {

@@ -1,0 +1,50 @@
+name: torinao compare
+description: Puts the old and the new version of your built app into one page, to click through without a server. Needs only read access.
+inputs:
+  name:
+    description: Name of the recording in shots.yml
+    required: true
+  config:
+    description: The file that lists the recording
+    default: shots.yml
+runs:
+  using: composite
+  steps:
+    - name: Prepare torinao
+      shell: bash
+      working-directory: ${{ github.action_path }}/..
+      run: |
+        npm ci --ignore-scripts --no-audit --no-fund
+        npm run build
+        echo "TORINAO_PLAYWRIGHT=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_ENV"
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: torinao-${{ runner.os }}-${{ runner.arch }}-${{ env.TORINAO_PLAYWRIGHT }}
+    - name: Install the browser
+      shell: bash
+      working-directory: ${{ github.action_path }}/..
+      run: npx playwright install --with-deps chromium
+    - uses: actions/download-artifact@v8
+      with:
+        name: app-before
+        path: ${{ runner.temp }}/torinao-before
+    - uses: actions/download-artifact@v8
+      with:
+        name: app-after
+        path: ${{ runner.temp }}/torinao-after
+    - name: Make the page and try it
+      shell: bash
+      env:
+        TORINAO: ${{ github.action_path }}/../dist/cli.js
+        CONFIG: ${{ inputs.config }}
+        NAME: ${{ inputs.name }}
+        TEMP: ${{ runner.temp }}
+      run: node "$(realpath "$TORINAO")" compare "$NAME" --config "$CONFIG" --before "$TEMP/torinao-before" --build "$TEMP/torinao-after" --out "$TEMP/before-after.html"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: torinao-compare
+        path: ${{ runner.temp }}/before-after.html
+        retention-days: 3
+        if-no-files-found: error
+        overwrite: true
