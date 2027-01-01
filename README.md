@@ -10,13 +10,16 @@
 - **A live demo with no server.** People click and type by themselves, with no signup.
 - **Old and new, side by side, on a pull request.** Click in one version, and the other follows.
 
+It runs on your computer. Passwords, keys, emails, phone numbers and card numbers that it recognises are replaced
+[before anything is saved](#privacy).
+
 <a href="https://ninjax26.github.io/torinao-pages-test/"><img alt="Try the live demo" src="docs/live-demo.svg" height="40"></a>
 <a href="https://ninjax26.github.io/torinao/compare.html"><img alt="Use old and new at once" src="docs/compare.svg" height="40"></a>
 
 Both open a small sample app whose server is switched off. Make them for yours: [live demo](#give-your-app-a-live-demo),
 [side by side](#compare-two-versions-by-clicking).
 
-[Website](https://ninjax26.github.io/torinao/) · [49-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
+[Website](https://ninjax26.github.io/torinao/) · [49-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [What a recording keeps (27 seconds)](https://ninjax26.github.io/torinao/private.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
 
 ![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
 
@@ -40,11 +43,12 @@ you will never retake.
 | Pictures that change although the app did not | **0 of 120** | 120 of 120 with plain Playwright |
 | The same for films | **0 of 10** | |
 | Size of a 12-second film | **0.85 MB** as WebP | 4.1 MB as GIF |
+| Eight pictures, four at a time | **4.8 seconds** | 9.7 seconds one by one |
 | Time on GitHub for one film with four steps | 66 to 88 seconds | |
 
 Pictures: three pages of one portfolio site in light and dark, taken 20 times each on macOS. Torinao asks a page for reduced
 motion, so the snow that falls on that site was switched off and is not part of this result. Films: 2 films, made 5 times
-each. Your app will differ.
+each. Speed: a small sample app on a computer with two cores. Your app will differ.
 
 ## Start
 
@@ -86,6 +90,9 @@ Mark where a picture goes in your README:
 
 Then run `npx torinao`. It starts your app, takes the pictures, saves the ones that changed in `docs/shots`,
 and fills in the README. `npx torinao check` saves nothing and exits with 1 if a picture is out of date.
+
+Several pictures are taken at the same time, one for each processor core and up to four. If your app cannot keep up, put
+`atOnce: 1` in `shots.yml`.
 
 While you work on one of them, `npx torinao run pricing` takes only that one. If a picture cannot be taken, the others still
 are, and the message says which step failed and what the page has instead.
@@ -358,7 +365,8 @@ jobs:
 - **Google sign-in** while recording may be refused by Google. Use another way to sign in, or a demo account.
 - **One tab.** A page of your app that opens in a new tab is shown in the same one, and the film does not go back by itself.
   Links to other sites are not followed into a new tab.
-- **Speed.** A short film takes about half a minute, because each moment is photographed until it holds still.
+- **Speed.** A short film takes up to half a minute, because each moment is photographed until it holds still. Several are made at
+  the same time, but films that use your real server are made one after another.
 - **Repository size.** Every retaken film adds up to a megabyte to your Git history.
 - **Pull requests from forks** are filmed but get no comment, because GitHub gives them no write access.
 - **On Windows**, `torinao record` needs [Google Chrome](https://google.com/chrome). A per-user installation works.
@@ -375,6 +383,19 @@ connects only after you press Enter. The window's profile, with the login in it,
 **What is saved.** Your clicks and typing go into `shots.yml`. Your server's answers go into
 `.torinao/<name>.json`, so the film can be made again without your account.
 
+For example, this is what 0.9.2 saved of an order in a sample app. The numbers keep their shape, so your app still shows
+them as usual:
+
+| On the screen | In the file |
+|---|---|
+| `mira@tanaka-tea.example.net` | `person1@example.com` |
+| `+1 (415) 555-0142` | `+2 (222) 555-0100` |
+| `6011 0009 9013 9424` | `4000 0000 0000 1018` |
+| `GB29 NWBK 6016 1331 9268 19` | `GB77 0000 0000 0000 0001 02` |
+| `https://leafline.test/reset/Kf83mQ2xT7` | `https://leafline.test/reset/removed-by-torinao` |
+
+What is taken out, and what is not:
+
 | Taken out | Kept |
 |---|---|
 | Passwords, tokens, API keys, login cookies, recovery codes, private keys, and passwords inside addresses such as `postgres://app:...@db` | Names, messages and other text on the pages you used |
@@ -383,14 +404,18 @@ connects only after you press Enter. The window's profile, with the login in it,
 | The code in a link that resets a password or accepts an invitation | Ids such as `8c5b1a3e-1111-4222-8333-444455556666` anywhere else |
 | Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Test cards that payment services publish, such as 4242 4242 4242 4242 |
 
-**Before you commit:** anyone who can read your repository can read that file and see the film. No automatic
-cleaning finds everything. A login sent without a name, such as `["join", "ada", "her-password"]`, looks like any other text. So does a number that
-nothing marks as private: ten digits in a row may be a phone or an order, and are only replaced next to a word such as `phone` or `call`.
-When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, many with `+` or `/` in them that are
-shorter than 40 letters, and every one made only of small letters. So read the file first. The safest way is
-to record with a demo account that holds nothing private. `redact` covers parts of the film, but the text is still in the file.
+**Before you commit, read the file.** Anyone who can read your repository can read it too, and no automatic cleaning finds everything.
+The safest way is to record with a demo account that holds nothing private. These get through:
 
-**After an update,** run `npx torinao clean`. Newer versions find more secrets, and this takes them out of the recordings you
+- A number that nothing marks as private. Ten digits in a row may be a phone or an order, so they are only replaced next to a word
+  such as `phone` or `call`.
+- A login sent without a name, such as `["join", "ada", "her-password"]`. It looks like any other text.
+- Some keys that only their look gives away: about 1 in 25 of the shortest ones, many that have `+` or `/` in them and fewer
+  than 40 letters, and every one made only of small letters.
+
+`redact` covers parts of a film, but the text is still in the file.
+
+**After an update,** run `npx torinao clean`. Newer versions find more, as 0.9.2 does with phone and card numbers, and this takes it out of the recordings you
 already have. A file that was pushed before stays in the Git history, so also change the passwords and keys that were in it.
 
 **If the film shows `removed-by-torinao` or `torinao-qkzmwbtrea`** where your app had a label or an order number, it looked like
@@ -403,7 +428,8 @@ fixed date, moves timers and canvas animations forward by hand, makes `Math.rand
 animations, asks the page for reduced motion, and waits for data, fonts and images before it takes the picture.
 
 Pictures from different systems never match exactly, because each draws text its own way. Take them on one
-system. Torinao tells you when that changes.
+system. Torinao tells you when that changes. A busy computer makes no difference: 264 pictures of a page with moving parts, up to
+12 at a time, were all the same as the ones taken alone.
 
 ## Settings
 
