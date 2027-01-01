@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { after, before, test } from "node:test";
+import { chromium } from "playwright";
 import { parseConfig } from "../dist/config.js";
 import { run, turns } from "../dist/run.js";
 
@@ -32,6 +33,14 @@ test("many pictures at once are the same as one after another, and are told in o
   const many = atOnce => ({ ...config("#c33", ["a", "b", "c"].map((name, i) => `  - name: many-${name}\n    themes: [light, dark]\n    page: /?data=${["", "slow", "ready"][i]}`).join("\n")), atOnce });
   const first = (await run(many(1), root)).map(r => r.file);
   for (const atOnce of [8, 3]) { const told = []; const again = await run(many(atOnce), root, { onResult: r => told.push(r.file) }); assert.deepEqual(again.map(r => [r.file, r.share]), first.map(file => [file, 0])); assert.deepEqual(told, first); }
+});
+test("when the browser dies, every picture that is missing is named", { skip: process.platform === "win32" }, async () => {
+  const many = { ...config("#c33", Array.from({ length: 6 }, (_, i) => `  - name: dies-${i}`).join("\n")), atOnce: 2 }, launched = chromium.launch; let mine;
+  chromium.launch = async (...input) => mine = await launched.apply(chromium, input);
+  try {
+    const error = await run(many, root, { write: false, onResult: () => { void mine.close(); } }).then(() => null, error => error);
+    assert.equal(error.results.length + error.failures.length, 6); assert.ok(error.failures.length >= 4); assert.match(error.message, /The browser stopped before this was done[^]*atOnce: 1/);
+  } finally { chromium.launch = launched; }
 });
 test("a film on the real server has the app to itself", () => {
   const job = (name, more = {}) => ({ file: name, shot: { name, ...more } }), names = jobs => turns(jobs).map(group => group.map(({ file }) => file).join(" "));

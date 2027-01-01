@@ -145,7 +145,7 @@ async function buildDemo(folder: string, config: Config, shot: Config["shots"][n
   }
   // shots.yml may be private, but the demo is not.
   const cleaner = new Cleaner(), settings = Object.entries(config.localStorage).map(([key, value]): [string, string] => [key, cleaner.sweep(String(cleaner.value(value, key)))]), left = settings.filter(([key, value]) => value !== config.localStorage[key]).map(([key]) => key);
-  const { about: _, databases, ...rest } = saved, data: DemoData = { ...rest, databases: databases as Database[] | undefined, answers, settings, page: shot.page, built, credit: config.demo.credit, ...(config.demo.link ? { link: { href: config.demo.link, text: config.demo.text! } } : {}) };
+  const { about: _, databases, ...rest } = saved, data: DemoData = { ...rest, databases: databases as Database[] | undefined, answers, settings, page: shot.page, built, typed: [...new Set((shot.steps ?? []).flatMap(step => step.kind === "type" && step.text.trim().length > 2 ? [step.text.trim()] : []))], credit: config.demo.credit, ...(config.demo.link ? { link: { href: config.demo.link, text: config.demo.text! } } : {}) };
   await writeFile(join(folder, SCRIPT), `// ${MARK} It answers the app from a recording, so nothing is sent anywhere.\n(${demoPage})(JSON.parse(${JSON.stringify(JSON.stringify(data))}), ${matcher}, ${fakeSockets});\n`);
 
   // Even if something above missed a request or a form, the browser would not let it out.

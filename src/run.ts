@@ -25,6 +25,7 @@ export class ShotsFailed extends Error {
   }
 }
 
+const STOPPED = "The browser stopped before this was done. Often the computer had no memory left. Put atOnce: 1 in shots.yml to take one at a time.";
 type Job = { shot: Shot; variant: Variant; file: string; path: string };
 // Pictures only look, so several can be taken at once. A film that uses the real server may change what the next one shows, so it
 // has the app to itself, in its turn. The first picture is also taken alone, while a dev server is still putting the app together.
@@ -62,7 +63,7 @@ export async function run(config: Config, root: string, { write = true, report =
         try { taken = await capture(browser, config, shot, variant, root, shot.login ? await (signingIn ??= signIn(browser, config)) : undefined); }
         catch (error) {
           if (stopped) throw error;
-          const failure = { shot: shot.name, file: variant.file, message: (error as Error).message };
+          const failure = { shot: shot.name, file: variant.file, message: browser.isConnected() ? (error as Error).message : STOPPED };
           return () => { failures.push(failure); onFail(failure); };
         }
         const { data, steady, unredacted, unanswered, unsure = [] } = taken;
@@ -81,18 +82,21 @@ export async function run(config: Config, root: string, { write = true, report =
         };
       };
       const atOnce = config.atOnce ?? Math.min(4, availableParallelism());
+      const asked = new Set<Job>();
       for (const group of turns(jobs)) {
         // Whatever finishes first, they are told in the order of shots.yml. Without a browser, none of the others can be taken either.
         const done: (() => void)[] = []; let next = 0, told = 0;
         const settled = await Promise.allSettled(Array.from({ length: Math.min(atOnce, group.length) }, async () => {
           while (next < group.length && !stopped && browser.isConnected()) {
-            const at = next++; done[at] = await one(group[at]);
+            const at = next++; asked.add(group[at]); done[at] = await one(group[at]);
             while (done[told]) done[told++]();
           }
         }));
         for (const end of settled) if (end.status === "rejected") throw end.reason;
         if (!browser.isConnected()) break;
       }
+      // None of these was left out in silence.
+      if (!browser.isConnected()) for (const { shot, variant } of jobs.filter(job => !asked.has(job))) { const failure = { shot: shot.name, file: variant.file, message: STOPPED }; failures.push(failure); onFail(failure); }
       saved = !(moved && failures.length);
       if (write && saved) {
         for (const [name, data] of fresh) {

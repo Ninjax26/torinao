@@ -3,6 +3,8 @@ import { kindOf, Numbers } from "./numbers.js";
 
 // Saved answers end up in a repository, so everything that could open an account is taken out first.
 const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|pwd$|access[-_]?key([-_]?id)?$|^(auth|pin)$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$|(recovery|backup|verification|one[-_]?time)[-_]?codes?$|mnemonic$|(seed|recovery)[-_]?phrase$|aadha+r([-_]?(number|num|no))?$|(passport|social[-_]?security|national[-_]?id|tax[-_]?id|licen[cs]e[-_]?plate|pan[-_]?card)[-_]?(number|num|no)$|^(tax|national)[-_]?id$/i;
+// Papers that are only a number when the name does not say so.
+const PART = /^(value|number|num|no|raw|full|national|international|formatted)$/i, DOCUMENT = /^passport$|(voter|driv(er|ing)s?[-_]?licen[cs]e)([-_]?(id|no|num|number))?$/i;
 // The words of an app are often sent as { forgotPassword: "Forgot your password?" }. Such a label repeats its own name in a
 // sentence without digits, which a real password does not. Names a form also uses, such as password and newPassword, are
 // never taken for a label.
@@ -56,6 +58,14 @@ const NAMES = ["key", "name", "field", "header"], VALUE = /^val(ue)?$/i;
 const IN_TEXT = /((?:^|[?&#;])([\w.%-]+)=)([^&\s"'<>#\\]+)/gm;
 const AUTH_HEADER = /(\bAuthorization:[ \t]*(?:Bearer|Basic)[ \t]+)([^\s"',;<>\\]+)/gi;
 const EMAIL = /\b(?:[\w.+-]|%2B){1,64}(@|%40)[\w-]+(?:\.[\w-]+)+\b/g;
+// The same names outside JSON: login(password: "...") in GraphQL, phone="..." in XML, <password>...</password>, form fields and
+// tables in HTML, and "password: ..." on a line of its own. Each part has a limit, so that no text can make this slow.
+const NAMED_HINT = /pass|pwd|secret|token|key|auth|pin|otp|cv[vc]|csrf|xsrf|phone|mobile|tel|fax|cell|sms|whatsapp|contact|landline|card|iban|acc|bank|pan|upi|vpa|aadha|ssn|passport|licen|credential|session|cookie|jwt/i;
+const QUOTED = /(?<![\w$-])((?:\\{0,3}["'])?)([\w$.-]{2,40})\1(\s{0,4}[:=]\s{0,4})(\\{0,3}["'`])([^\n<>"'`\\]{1,300})\4/g, BARE = /(["'])([\w-]{2,40})\1(\s{0,4}:\s{0,4})(\d{7,19})(?![\w.])/g;
+const ELEMENT = /(<(?:[\w-]{1,20}:)?([\w.-]{2,40})(?:\s[^<>]{0,300})?>\s{0,20})([^<>]{1,300}?)(?=\s{0,20}<\/)/g, FIELD = /<(?:input|meta|data|param)\b[^<>]{1,1000}>/gi;
+const CELLS = /(>\s{0,20})([^<>\n]{2,40}?)(\s{0,20}(?:<[^<>]{0,200}>\s{0,20}){1,4})([^<>]{3,60}?)(?=\s{0,20}<)/g, LINE_OF = /^([ \t]{0,20}(?:- )?)([\w.-]{2,40})(:[ \t]{1,4})([^\s"'`{[|>&*#][^\s]{0,200})[ \t]*$/gm;
+// What stands there when it is code, a setting or an explanation, and not somebody's password.
+const NOT_ONE = /^(true|false|null|none|undefined|required|optional|string|text|hidden|on|off|yes|no|new|current|(new|current)-password|\w*password|\*+|•+|\$\{?[\w.]+\}?|\{\{.*\}\}|%\w+%)$/i;
 export const REMOVED = "removed-by-torinao";
 // Some messages give a login without naming its parts, such as ["login", "ada", "her password"].
 const SIGNS_IN = /^(.*[./:_-])?(log_?in|sign_?in|auth|authenticate|authorize)$/i;
@@ -122,6 +132,39 @@ export class Cleaner {
       return !/\d/.test(id) || /^oauth|%40|@|\.\w{2,5}$/i.test(id) || id.startsWith("torinao-") || /invit/i.test(path) && /^\d+$/.test(id) ? all : start + this.remove(id);
     });
   }
+  // The value that belongs to a name. Outside JSON a name may also be part of a program, so a plain small word is only taken for a password.
+  private belongs(name: string, value: string): string {
+    const plain = name.trim().replace(/[\s:]+$/, "").replace(/\s+/g, "_"), kind = kindOf(plain);
+    if (SECRET.test(plain)) return !value.trim() || NOT_ONE.test(value.trim()) || isLabel(plain, value) || letters(value) === letters(plain) || /^[a-z_-]{1,24}$/i.test(value) && !/pass|pwd/i.test(plain) ? value : this.remove(value);
+    if (DOCUMENT.test(plain) && /\d{5}/.test(value) && value.length < 30) return this.remove(value);
+    return kind && kind !== "security" ? this.numbers.named(kind, value) : value;
+  }
+  private labelled(source: string): string {
+    if (source.length < 8 || !/[=:>,;\t]/.test(source) || !NAMED_HINT.test(source)) return source;
+    return this.table(source)
+      .replace(QUOTED, (_, open: string, name: string, middle: string, quote: string, value: string) => open + name + open + middle + quote + this.belongs(name, value) + quote)
+      .replace(BARE, (all, quote: string, name: string, middle: string, value: string) => { const next = this.belongs(name, value); return /^\d+$/.test(next) ? quote + name + quote + middle + next : all; })
+      .replace(ELEMENT, (_, start: string, name: string, value: string) => start + this.belongs(name, value))
+      .replace(FIELD, tag => {
+        const of = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(["'])([^"']{0,400})\\1`, "i").exec(tag), type = of("type")?.[2].toLowerCase(), value = of("value") ?? of("content"); if (!value?.[2]) return tag;
+        const name = type === "password" ? "password" : type === "tel" ? "phone" : ["name", "property", "id", "autocomplete"].map(part => of(part)?.[2] ?? "").find(part => SECRET.test(part) || kindOf(part)); if (!name) return tag;
+        const at = value.index + value[0].indexOf(value[1]) + 1; return tag.slice(0, at) + this.belongs(name, value[2]) + tag.slice(at + value[2].length);
+      })
+      .replace(CELLS, (all, start: string, name: string, middle: string, value: string) => /^(the )?[\w /.'-]{2,40}:?$/i.test(name) && !/<(script|style|option|button|a|label|input)\b/i.test(middle) && /\d/.test(value) ? start + name + middle + this.belongs(name, value) : all)
+      .replace(LINE_OF, (_, start: string, name: string, middle: string, value: string) => start + name + middle + this.belongs(name, value));
+  }
+  // A table as text: the first line says what is in each column.
+  private table(source: string): string {
+    const end = source.indexOf("\n"); if (end < 3 || end > 2000) return source;
+    const head = source.slice(0, end).replace(/\r$/, ""), by = head.includes("\t") ? "\t" : head.includes(";") ? ";" : ",", names = head.split(by).map(name => name.trim().replace(/^"|"$/g, ""));
+    if (names.length < 2 || !names.every(name => /^[\w .()/#-]{1,40}$/.test(name)) || !names.some(name => SECRET.test(name.replace(/\s+/g, "_")) || kindOf(name))) return source;
+    const cell = new RegExp(`("(?:[^"]|"")*"|[^${by}]*)(${by}|$)`, "g");
+    return source.slice(0, end + 1) + source.slice(end + 1).split("\n").map(line => {
+      const whole = line.replace(/\r$/, ""); if (whole.length > 20_000) return line; let i = 0, out = "";
+      for (const [, part, sep] of whole.matchAll(cell)) { if (i >= names.length) { if (part) return line; break; } const quoted = /^".*"$/s.test(part), inside = quoted ? part.slice(1, -1) : part; out += quoted ? `"${inside && this.belongs(names[i], inside)}"${sep}` : (part && this.belongs(names[i], part)) + sep; i++; if (!sep) break; }
+      return i === names.length ? out + line.slice(whole.length) : line;
+    }).join("\n");
+  }
   // What someone typed into a field, where only the name of the field says what it is.
   typed(text: string, field: string): string { const kind = kindOf(field.replace(/^[#.]|^\[.*="?|"?\]$/g, "")); return kind ? this.numbers.named(kind, text) : this.text(text); }
   text(source: string): string {
@@ -138,6 +181,7 @@ export class Cleaner {
         if (/^[?&]/.test(start) && /^(invite|invitation|code|ticket)([-_]?(code|id|key))?$/i.test(field) && /\d/.test(value) && value.length >= 6 && !/^\d+$/.test(value)) return start + this.remove(value);
         return SECRET.test(field) || /^x-(amz|goog)-/i.test(field) ? start + this.remove(value) : kind && kind !== "security" ? start + this.numbers.named(kind, value) : all;
       })
+      .replace(/[\s\S]+/, all => this.labelled(all))
       .replace(KEYS, key => this.remove(key)).replace(SLASHED, key => jumpy(key.replace(/[+/]/g, "")) <= 3.3 ? this.remove(key) : key)
       .replace(/[\s\S]+/, all => this.numbers.text(all)).replace(EMAIL, (address, at: string) => this.email(address, at))
       .replace(PIECE, (piece, payload: string | undefined, at: number, whole: string) => payload !== undefined ? this.jwt(piece, payload) : (/^(base64-)?(eyJ|W3si)/.test(piece) ? this.wrapped(piece, false) : null) ?? (/[+/;,]/.test(piece) ? piece : this.code(piece, whole.slice(Math.max(0, at - 40), at))));
@@ -180,10 +224,12 @@ export class Cleaner {
   value(value: unknown, key = "", inSecret = false): unknown {
     // One in ten long ids would pass for a card.
     if (typeof value === "string" && /^\d{13,19}$/.test(value) && /(^|[-_])ids?$|Ids?$/.test(key) && !SECRET.test(key) && !kindOf(key)) return value;
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 1e12 && /card|^number$/i.test(key) && !kindOf(key)) return Number(this.numbers.card(String(value)));
+    if (typeof value === "string" && DOCUMENT.test(key) && /\d{5}/.test(value) && value.length < 30) return this.remove(value);
     const kind = typeof value === "string" && value || typeof value === "number" && Number.isSafeInteger(value) && value > 99 ? kindOf(key) : undefined;
     if (kind && kind !== "security" && !SECRET.test(key)) {
       const next = this.numbers.named(kind, String(value));
-      if (next !== String(value)) return typeof value === "number" ? Number(next) : next;
+      if (next !== String(value)) return typeof value === "number" ? Number(next) : this.text(next);
     }
     if (typeof value === "number" && SECRET.test(key) && !(value < 1000 && /^(auth|pin)$/i.test(key))) return this.remove(String(value));
     if (typeof value === "string") {
@@ -207,8 +253,10 @@ export class Cleaner {
     if (object && typeof object === "object") {
       const told = NAMES.map(name => (object as Record<string, unknown>)[name]).map(item => named(item) ?? (typeof item === "string" && kindOf(item) ? item : undefined)).find(Boolean);
       // A security code next to a card is its secret number. Next to a share it is only a name.
-      const names = Object.keys(object), pays = names.some(name => /card|expir|^exp([-_]|$)/i.test(name));
-      return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, told && VALUE.test(name) ? told : pays && kindOf(name) === "security" ? "cvc" : name, inSecret)]));
+      // { phone: { value: "...", type: "home" } }
+      const holds = /^(phone|card|account|pan|upi)$/.test(kindOf(key) ?? "") || /card$/i.test(key);
+      const names = Object.keys(object), number = (object as Record<string, unknown>).number, pays = names.some(name => /card|expir|^exp([-_]|$)/i.test(name)) || /card/i.test(key) || number !== undefined && this.numbers.card(String(number)) !== String(number);
+      return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, told && VALUE.test(name) ? told : pays && kindOf(name) === "security" ? "cvc" : holds && PART.test(name) ? key : name, inSecret)]));
     }
     return value;
   }

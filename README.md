@@ -400,7 +400,7 @@ What is taken out, and what is not:
 |---|---|
 | Passwords, tokens, API keys, login cookies, recovery codes, private keys, and passwords inside addresses such as `postgres://app:...@db` | Names, messages and other text on the pages you used |
 | Email addresses, replaced with `person1@example.com` | Pictures and PDFs your app loaded, as they are |
-| Phone numbers, cards, bank accounts, and in India PAN, Aadhaar and UPI, replaced with others of the same length, such as `+22 22255 50100` | Postal addresses, dates of birth, short codes |
+| Phone numbers, cards, bank accounts, US social security numbers, and in India PAN, Aadhaar and UPI, replaced with others of the same length, such as `+22 22255 50100` | Postal addresses, dates of birth, short codes |
 | The code in a link that resets a password or accepts an invitation | Ids such as `8c5b1a3e-1111-4222-8333-444455556666` anywhere else |
 | Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Test cards that payment services publish, such as 4242 4242 4242 4242 |
 

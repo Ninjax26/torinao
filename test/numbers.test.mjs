@@ -34,6 +34,45 @@ test("cards and bank accounts are replaced by others that a form accepts", () =>
   // These are on the website of the payment service, so people may search for them.
   for (const card of ["4242424242424242", "4111 1111 1111 1111"]) assert.equal(field("card_number", card), card);
 });
+test("the names that real apps use are known", () => {
+  const phone = "9876543210", card = "4532015112830366", account = "50100234567891";
+  for (const key of list("phones|phoneNumbers|mobileNo|contactNumber|contact_no|emergencyContactNumber|landline|telNo|faxNumber|caller_id")) for (const value of [phone, [phone], Number(phone)]) assert.ok(!JSON.stringify(new Cleaner().value({ [key]: value })).includes(phone), key);
+  for (const value of [`${phone}, 9123456780`, `${phone} (home)`, `Home: ${phone}`, `${phone} ext 22`, `${phone}; ada@lovelace.dev`]) assert.ok(!/9876543210|9123456780|lovelace/.test(field("phone", value)), value);
+  assert.deepEqual(new Cleaner().value({ phone: { value: phone, type: "home" } }), { phone: { value: "2225550100", type: "home" } });
+  assert.deepEqual(new Cleaner().value({ card: { number: Number(card), security_code: "482", exp_month: 4 } }), { card: { number: 4000000000001000, security_code: "123", exp_month: 4 } });
+  for (const key of list("bankAccount|bank_account|beneficiaryAccount|accNo|ac_number")) assert.notEqual(field(key, account), account, key);
+  for (const key of list("zodiacNumber|macNo|number|bank")) assert.equal(field(key, "50100234567"), "50100234567", key);
+  for (const [key, value] of [["passport", "M1234567"], ["voterId", "ABC1234567"], ["drivingLicence", "MH1420110062821"]]) assert.equal(field(key, value), "removed-by-torinao", key);
+  assert.equal(field("passport", "required"), "required");
+});
+test("numbers in chat links, tax numbers and after the word SSN are replaced", () => {
+  assert.equal(new Cleaner().text("https://wa.me/919876543210"), "https://wa.me/222225550100"); assert.equal(new Cleaner().text("GSTIN 27BQZPK7788L1Z5"), "GSTIN 27AAAPA0100A1Z5");
+  for (const text of ["SSN 123-45-6789", "social security number is 123-45-6789"]) assert.ok(new Cleaner().text(text).endsWith("000-00-0100"), text);
+  assert.equal(new Cleaner().text("part 123-45-6789"), "part 123-45-6789");
+});
+test("names count outside JSON too: GraphQL, forms, XML, tables and lines", () => {
+  const phone = "9876543210", word = "hunter2pass", short = "ab12cd34ef", clean = text => { const cleaner = new Cleaner(); return cleaner.sweep(cleaner.json(text)); };
+  for (const text of [
+    JSON.stringify({ query: `mutation { login(email: "ada@x.dev", password: "${word}") { token } }` }), `<input name="phone" value="${phone}">`, `<input value="${phone}" type='tel'>`, `<input type="password" value="${word}" id="x">`,
+    `<input type="hidden" name="csrf_token" value="${short}">`, `<meta name="csrf-token" content="${short}">`, `<tr><td>Phone</td><td>${phone}</td></tr>`, `<dl><dt><b>Mobile no.</b></dt>\n <dd>${phone}</dd></dl>`,
+    `<user phone="${phone}" token="${short}"/>`, `<ns:Password>${word}</ns:Password>`, `password: ${word}\nphone: ${phone}`, `<script>window.user = {phone:"${phone}","password":'${word}',"mobile":${phone}}</script>`,
+    `name,phone,password\r\nAda,${phone},${word}\r\n"Bob","${phone}","${word}"\r\n`, `name;Mobile\nAda;${phone}`,
+  ]) { const now = clean(text); for (const secret of [phone, word, short]) assert.ok(!now.includes(secret), `${text} -> ${now}`); assert.equal(clean(now), now); }
+  assert.equal(clean('name,phone\r\n"Lovelace, Ada","+91 98765 43210"\r\n'), 'name,phone\r\n"Lovelace, Ada","+22 22255 50100"\r\n');
+});
+test("code, settings and explanations that only mention such a name stay", () => {
+  for (const text of ['<input type="password" name="password" value="">', '<input name="password" autocomplete="current-password" placeholder="Your password">', 'type Login { password: "String" token: "required" }', "password: ${DB_PASSWORD}", "token: string", '{{ password }}: "{{ value }}"',
+    '<label>Phone</label><input name="x">', "<td>Phone</td><td>not given</td>", "<th>Phone</th><th>Country 12</th>", '<span class="token keyword">const</span>', "name,phone\nAda,not given", "Key: value, and more text", '<option value="12345678">Card</option>', 'auth: "public"', "secret garden: 12 flowers"]) assert.equal(new Cleaner().json(text), text);
+});
+test("no text makes the cleaning slow", () => {
+  const long = part => part.repeat(Math.ceil(60_000 / part.length));
+  for (const text of ['phone="', "<phone ", "phone>" + " > ", "<td>Phone</td>", "password: ", 'phone,password\n"', "call 12 ", "98765-", "/reset?a=1&"].map(long)) { const began = performance.now(); new Cleaner().text(text); assert.ok(performance.now() - began < 3000, text.slice(0, 20)); }
+});
+test("a stand-in is never taken for another kind of number the next time", () => {
+  for (const [key, value] of [["account_number", "5215760605956825"], ["sort_code", "3260171199191612"], ["account_number", "9344402450830861"], ["phone", "2076004299643799"]]) {
+    const first = new Cleaner().json(JSON.stringify({ [key]: value, url: "https://a.test/reset/60707928?phone=9876543210" })); assert.equal(new Cleaner(first).json(first), first);
+  }
+});
 test("PAN, Aadhaar and UPI are replaced", () => {
   assert.match(field("pan", "DHLNT9090Q"), /^AAAPA\d{4}A$/); assert.match(sentence("BQZPK7788L"), /^AAAPA\d{4}A$/); assert.match(field("pan", "4532015112830366"), /^40+1000$/);
   for (const text of ["2345 6789 0124", "Aadhaar 234567890124"]) assert.ok(!/0124/.test(sentence(text)), text);
