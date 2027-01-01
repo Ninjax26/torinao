@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import { kindOf, Numbers } from "./numbers.js";
 
 // Saved answers end up in a repository, so everything that could open an account is taken out first.
-const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|pwd$|access[-_]?key([-_]?id)?$|^(auth|pin)$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$|(recovery|backup|verification|one[-_]?time)[-_]?codes?$|mnemonic$|(seed|recovery)[-_]?phrase$/i;
+const SECRET = /pass(word|wd|phrase|code)([-_]?(hash|salt))?$|pwd$|access[-_]?key([-_]?id)?$|^(auth|pin)$|secret|token$|jwt$|bearer$|api[-_]?key$|private[-_]?key$|^authorization$|cookies?$|credentials?$|signature$|csrf|xsrf|^(sig|sid|otp|cvv|ssn)$|\.sid$|session[-_]?id$|(recovery|backup|verification|one[-_]?time)[-_]?codes?$|mnemonic$|(seed|recovery)[-_]?phrase$|aadha+r([-_]?(number|num|no))?$|(passport|social[-_]?security|national[-_]?id|tax[-_]?id|licen[cs]e[-_]?plate|pan[-_]?card)[-_]?(number|num|no)$|^(tax|national)[-_]?id$/i;
 // The words of an app are often sent as { forgotPassword: "Forgot your password?" }. Such a label repeats its own name in a
 // sentence without digits, which a real password does not. Names a form also uses, such as password and newPassword, are
 // never taken for a label.
@@ -44,6 +45,10 @@ const PIECE = new RegExp(`${JWT.source}|${PACKED.source}|${FILE.source}|${CODE.s
 // In the address of a request, a file name is cleaned too. The app may have built it from an id that has a stand-in now.
 const CODE_IN_REQUEST = /(?<![\w%-])[\w-]{16,}(?![\w-])/g;
 const KEYS = /\b(sk|pk|rk)[-_][\w-]{16,}|\bgh[pousr]_\w{20,}|\bgithub_pat_\w{20,}|\bA[KS]IA[0-9A-Z]{16}\b|(?<!firebase:\w{1,30}:)\bAIza[\w-]{30,}|\bxox[abprs]-[\w-]{10,}|\bya29\.[\w-]{20,}|\bglpat-[\w-]{16,}|\bnpm_\w{36}|\bhf_\w{30,}|\bwhsec_[\w+/=-]{16,}|\bshp(at|ca|pa|ss)_[\da-f]{32}|\bSG\.[\w-]{16,}\.[\w-]{16,}|\bdop_v1_[\da-f]{64}/g;
+// The secret half of an AWS key is 40 letters with "/" and "+" between them, which also cut it into pieces that look harmless.
+const SLASHED = /(?<![\w+/-])(?=[\w+/]*[/+])(?=[\w+/]*[a-z])(?=[\w+/]*[A-Z])(?=[\w+/]*\d)(?:[A-Za-z\d+/]{40}(?![\w+/=-])|[A-Za-z\d+/]{43}=(?!=))/g;
+// A link that resets a password or accepts an invitation opens something for whoever has it, also when it only holds an id.
+const OPENS = /(\/[\w-]*(?:reset|forgot|recover|verif|confirm|activat|invit|magic|unsubscribe|set-?password)[\w-]*)((?:[/?][^\s"'<>\\)]*)+)/gi, UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 // A password inside an address, such as postgres://app:password@db/main, and a private key written out in full.
 const IN_LOGIN = /(\b[a-z][a-z\d+.-]{0,20}:\/\/[^\s:@/?#"'<>\\]*:)([^\s@/?#"'<>\\]+)(?=@)/gi, PRIVATE = /(-----BEGIN ([A-Z ]*PRIVATE KEY(?: BLOCK)?)-----)([\s\S]{0,20000}?)(-----END \2-----)/g;
 // Settings and headers are often lists of { key: "api_token", value: "..." }, where only the first half says what the second is.
@@ -62,8 +67,14 @@ export class Cleaner {
   private secrets = new Set<string>();
   removed = 0;
   private live = false;
-  // people: how many stand-ins for people there are already.
-  constructor(private readonly before = 0) {}
+  private swaps = new Map<string, string>();
+  private numbers: Numbers;
+  // The text that is cleaned again, if any. New stand-ins go on after the ones that are already in it.
+  private readonly before: number;
+  constructor(earlier = "") {
+    this.before = Math.max(0, ...[...earlier.matchAll(/\bperson(\d{1,6})(?:@|%40)example\.com/g)].map(([, number]) => Number(number)));
+    this.numbers = new Numbers(Numbers.after(earlier), () => { this.removed++; });
+  }
 
   // Remembers a secret, so that sweep() finds it wherever else it turns up.
   secret(value: string) { if (value.length >= 10 && !value.includes(REMOVED)) this.secrets.add(value); }
@@ -77,7 +88,8 @@ export class Cleaner {
         if (source.includes(form)) { source = source.replaceAll(form, REMOVED); this.removed++; }
       }
     }
-    return source;
+    for (const [id, other] of this.swaps) source = source.replaceAll(id, other);
+    return this.numbers.sweep(source);
   }
 
   private email(address: string, at: string): string {
@@ -98,20 +110,36 @@ export class Cleaner {
   // because an app often uses it to ask for the next thing.
   private code(code: string, before: string): string {
     // Firebase finds its login by a name that holds the app's public key.
-    if (!isCode(code) || /firebase:\w+:$/.test(before)) return code;
+    return !isCode(code) || /firebase:\w+:$/.test(before) ? code : this.standIn(code);
+  }
+  private standIn(code: string): string {
     return `torinao-${[...createHash("sha256").update(code).digest().subarray(0, 10)].map(byte => String.fromCharCode(97 + byte % 26)).join("")}`;
   }
+  // What follows in such a link: words such as /reset/password stay, ids and numbers do not.
+  private opens(path: string, rest: string): string {
+    return path + rest.replace(/(^|[/?&=])([\w~.%-]{6,})(?=$|[/?&#])/g, (all, start: string, id: string) => {
+      if (UUID.test(id)) { const other = this.standIn(id.toLowerCase()); this.swaps.set(id, other); this.removed++; return start + other; }
+      return !/\d/.test(id) || /^oauth|%40|@|\.\w{2,5}$/i.test(id) || id.startsWith("torinao-") || /invit/i.test(path) && /^\d+$/.test(id) ? all : start + this.remove(id);
+    });
+  }
+  // What someone typed into a field, where only the name of the field says what it is.
+  typed(text: string, field: string): string { const kind = kindOf(field.replace(/^[#.]|^\[.*="?|"?\]$/g, "")); return kind ? this.numbers.named(kind, text) : this.text(text); }
   text(source: string): string {
     return source
+      .replace(OPENS, (_, path: string, rest: string) => this.opens(path, rest))
       .replace(PRIVATE, (_, start: string, _kind: string, body: string, end: string) => `${start} ${this.remove(body.trim())} ${end}`)
       .replace(IN_LOGIN, (_, start: string, password: string) => start + this.remove(password))
       .replace(AUTH_HEADER, (_, prefix: string, value: string) => prefix + this.remove(value))
       .replace(IN_TEXT, (all, start: string, name: string, value: string) => {
         // Form fields can be percent-encoded, including the first field in a POST body.
         const field = name.replace(/%([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-        return SECRET.test(field) || /^x-(amz|goog)-/i.test(field) ? start + this.remove(value) : all;
+        const kind = kindOf(field);
+        // An invitation in an address, and the code that a link carries. code=US is a country.
+        if (/^[?&]/.test(start) && /^(invite|invitation|code|ticket)([-_]?(code|id|key))?$/i.test(field) && /\d/.test(value) && value.length >= 6 && !/^\d+$/.test(value)) return start + this.remove(value);
+        return SECRET.test(field) || /^x-(amz|goog)-/i.test(field) ? start + this.remove(value) : kind && kind !== "security" ? start + this.numbers.named(kind, value) : all;
       })
-      .replace(KEYS, key => this.remove(key)).replace(EMAIL, (address, at: string) => this.email(address, at))
+      .replace(KEYS, key => this.remove(key)).replace(SLASHED, key => jumpy(key.replace(/[+/]/g, "")) <= 3.3 ? this.remove(key) : key)
+      .replace(/[\s\S]+/, all => this.numbers.text(all)).replace(EMAIL, (address, at: string) => this.email(address, at))
       .replace(PIECE, (piece, payload: string | undefined, at: number, whole: string) => payload !== undefined ? this.jwt(piece, payload) : (/^(base64-)?(eyJ|W3si)/.test(piece) ? this.wrapped(piece, false) : null) ?? (/[+/;,]/.test(piece) ? piece : this.code(piece, whole.slice(Math.max(0, at - 40), at))));
   }
   // Text that may hold JSON, such as an answer or something an app keeps in the browser. Some apps wrap it in base64 or in % codes.
@@ -150,6 +178,13 @@ export class Cleaner {
   }
   // inSecret: this is part of something named like a secret, so anything that looks like a key is taken out as well.
   value(value: unknown, key = "", inSecret = false): unknown {
+    // One in ten long ids would pass for a card.
+    if (typeof value === "string" && /^\d{13,19}$/.test(value) && /(^|[-_])ids?$|Ids?$/.test(key) && !SECRET.test(key) && !kindOf(key)) return value;
+    const kind = typeof value === "string" && value || typeof value === "number" && Number.isSafeInteger(value) && value > 99 ? kindOf(key) : undefined;
+    if (kind && kind !== "security" && !SECRET.test(key)) {
+      const next = this.numbers.named(kind, String(value));
+      if (next !== String(value)) return typeof value === "number" ? Number(next) : next;
+    }
     if (typeof value === "number" && SECRET.test(key) && !(value < 1000 && /^(auth|pin)$/i.test(key))) return this.remove(String(value));
     if (typeof value === "string") {
       if (!value) return value;
@@ -164,21 +199,23 @@ export class Cleaner {
     if (Array.isArray(value) && value[0] === "o" && value.length % 2 && value.every((item, i) => i % 2 === 0 || typeof item === "string")) return value.map((item, i) => i % 2 || !i ? i ? this.text(item as string) : item : this.value(item, value[i - 1] as string, inSecret));
     if (this.live && Array.isArray(value) && value.length > 1 && typeof value[0] === "string" && SIGNS_IN.test(value[0])) return [value[0], ...value.slice(1).map(item => this.value(item, typeof item === "string" ? "password" : key, inSecret))];
     // Headers may also be a list of pairs: [["x-api-key", "..."], ["accept", "text/html"]].
-    if (Array.isArray(value) && value.length && value.every(item => Array.isArray(item) && item.length === 2 && typeof item[0] === "string")) return (value as [string, unknown][]).map(pair => this.live && SIGNS_IN.test(pair[0]) ? this.value(pair, key, inSecret) : [this.value(pair[0], key, inSecret), this.value(pair[1], named(pair[0]) ?? key, inSecret)]);
+    if (Array.isArray(value) && value.length && value.every(item => Array.isArray(item) && item.length === 2 && typeof item[0] === "string")) return (value as [string, unknown][]).map(pair => this.live && SIGNS_IN.test(pair[0]) ? this.value(pair, key, inSecret) : [this.value(pair[0], key, inSecret), this.value(pair[1], named(pair[0]) ?? (kindOf(pair[0]) ? pair[0] : key), inSecret)]);
     if (Array.isArray(value)) return value.map(item => this.value(item, key, inSecret));
     const call = this.live && value && typeof value === "object" ? value as Record<string, unknown> : {}, list = ["params", "arguments", "args"].find(name => Array.isArray(call[name]));
     const signsIn = list && ["method", "target", "event", "type", "action"].some(name => typeof call[name] === "string" && SIGNS_IN.test(call[name] as string));
     const object = signsIn ? { ...call, [list]: (call[list] as unknown[]).map(item => typeof item === "string" ? this.remove(item) : item) } : value;
     if (object && typeof object === "object") {
-      const told = NAMES.map(name => (object as Record<string, unknown>)[name]).map(named).find(Boolean);
-      return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, told && VALUE.test(name) ? told : name, inSecret)]));
+      const told = NAMES.map(name => (object as Record<string, unknown>)[name]).map(item => named(item) ?? (typeof item === "string" && kindOf(item) ? item : undefined)).find(Boolean);
+      // A security code next to a card is its secret number. Next to a share it is only a name.
+      const names = Object.keys(object), pays = names.some(name => /card|expir|^exp([-_]|$)/i.test(name));
+      return Object.fromEntries(Object.entries(object).map(([name, item]) => [this.text(name), this.value(item, told && VALUE.test(name) ? told : pays && kindOf(name) === "security" ? "cvc" : name, inSecret)]));
     }
     return value;
   }
   url(source: string): string {
     const url = new URL(source); url.username = url.password = ""; url.hash = "";
     for (const [name, value] of [...url.searchParams]) {
-      const next = SECRET.test(name) || IN_ADDRESS.test(name) && !ordinary(name, value) ? this.remove(value) : this.text(value);
+      const kind = kindOf(name), next = SECRET.test(name) || IN_ADDRESS.test(name) && !ordinary(name, value) ? this.remove(value) : kind && kind !== "security" ? this.numbers.named(kind, value) : this.text(value);
       if (next !== value) url.searchParams.set(name, next);
     }
     return this.text(url.href);

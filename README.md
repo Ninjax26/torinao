@@ -379,11 +379,15 @@ connects only after you press Enter. The window's profile, with the login in it,
 |---|---|
 | Passwords, tokens, API keys, login cookies, recovery codes, private keys, and passwords inside addresses such as `postgres://app:...@db` | Names, messages and other text on the pages you used |
 | Email addresses, replaced with `person1@example.com` | Pictures and PDFs your app loaded, as they are |
-| Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Phone numbers, postal addresses, bank account numbers, short codes, and ids such as `8c5b1a3e-1111-4222-8333-444455556666` |
+| Phone numbers, cards, bank accounts, and in India PAN, Aadhaar and UPI, replaced with others of the same length, such as `+22 22255 50100` | Postal addresses, dates of birth, short codes |
+| The code in a link that resets a password or accepts an invitation | Ids such as `8c5b1a3e-1111-4222-8333-444455556666` anywhere else |
+| Random-looking codes of 16 characters or more, replaced with a stand-in such as `torinao-qkzmwbtrea` | Test cards that payment services publish, such as 4242 4242 4242 4242 |
 
 **Before you commit:** anyone who can read your repository can read that file and see the film. No automatic
-cleaning finds everything. A login sent without a name, such as `["join", "ada", "her-password"]`, looks like any other text. When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, about
-1 in 3 of those with `+` or `/` in them, and every one made only of small letters. So read the file first. The safest way is
+cleaning finds everything. A login sent without a name, such as `["join", "ada", "her-password"]`, looks like any other text. So does a number that
+nothing marks as private: ten digits in a row may be a phone or an order, and are only replaced next to a word such as `phone` or `call`.
+When only the look of a key gives it away, about 1 in 25 of the shortest ones is missed, many with `+` or `/` in them that are
+shorter than 40 letters, and every one made only of small letters. So read the file first. The safest way is
 to record with a demo account that holds nothing private. `redact` covers parts of the film, but the text is still in the file.
 
 **After an update,** run `npx torinao clean`. Newer versions find more secrets, and this takes them out of the recordings you
@@ -413,6 +417,7 @@ system. Torinao tells you when that changes.
 | `scale` | all | Sharpness, 1 to 4. Default 2 |
 | `localStorage` | all | Values set before the page loads. `{theme}` becomes light or dark |
 | `tolerance` | all | Share of a picture that may differ. Default 0.0002 |
+| `atOnce` | all | How many pictures are taken at the same time, 1 to 16. Default: one for each processor core, up to 4. Films on your real server are always made one at a time |
 | `strict` | all, film | `true` stops when the words of a step fit more than one thing on the page. Default `false`: the first is used, with a note |
 | `demo` | live demos | `link`, `text` and `credit` for [the label](#put-the-demo-online) |
 | `name`, `page`, `alt` | shot | File name, path, and description for screen readers |

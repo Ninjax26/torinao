@@ -75,7 +75,9 @@ export class Book {
 
 // Answers the app's requests from the file. Returns the requests that were not in it.
 export async function replay(context: BrowserContext, saved: Saved, app: string): Promise<Set<string>> {
-  const book = new Book(saved.answers), missing = new Set<string>(), cleaner = new Cleaner();
+  const missing = new Set<string>(), cleaner = new Cleaner(JSON.stringify([saved.local, saved.session, saved.answers]));
+  // A recording from an older version may hold a number that is replaced today. Both sides are cleaned the same way, so they still meet.
+  const asked = new Map(saved.answers.map(answer => [{ ...answer, url: cleaner.request(answer.url), ...(answer.ask === undefined ? {} : { ask: cleaner.json(answer.ask) }) }, answer])), book = new Book([...asked.keys()]);
   // The app may be filmed at another address than it was recorded at.
   const asRecorded = (url: string) => saved.app && new URL(url).origin === app ? saved.app + url.slice(app.length) : url;
   await context.route(url => /^https?:$/.test(url.protocol), async (route: Route) => {
@@ -85,7 +87,7 @@ export async function replay(context: BrowserContext, saved: Saved, app: string)
     const answer = book.find(request.method(), cleaner.request(asRecorded(request.url())), askOf(request, cleaner), () => missing.add(`${label} (replay used a fallback for a different recorded request)`));
     if (answer) {
       // Live messages that followed from this may come now.
-      if (!/^(GET|HEAD)$/.test(answer.method)) await request.frame().evaluate(i => (window as unknown as { __torinaoAsked?: (i: number) => void }).__torinaoAsked?.(i), saved.answers.indexOf(answer)).catch(() => {});
+      if (!/^(GET|HEAD)$/.test(answer.method)) await request.frame().evaluate(i => (window as unknown as { __torinaoAsked?: (i: number) => void }).__torinaoAsked?.(i), saved.answers.indexOf(asked.get(answer)!)).catch(() => {});
       const origin = request.headers().origin;
       return route.fulfill({
         status: answer.status, contentType: answer.type || undefined, body: answer.binary ? Buffer.from(answer.body, "base64") : answer.body,

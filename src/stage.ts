@@ -84,7 +84,8 @@ export async function openStage(browser: Browser, config: Config, shot: Shot, { 
 
     // Saved answers were given at a certain time, and logins in them end some time after it.
     const start = Date.parse(saved?.date ?? config.date) + 1000;
-    await page.clock.install({ time: start - 1000 });
+    // Not with install() first: until the next call, the clock of the page would run for as long as this computer happens to take,
+    // and on a busy one every animation is then a frame late.
     await page.clock.pauseAt(start);
     const storage = Object.entries(config.localStorage).map(([key, value]) => [key, value.replaceAll("{theme}", theme)]);
     // Runs again on every page the demo visits, before that page's own code.

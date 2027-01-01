@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { after, before, test } from "node:test";
 import { parseConfig } from "../dist/config.js";
-import { run } from "../dist/run.js";
+import { run, turns } from "../dist/run.js";
 
 const exec = promisify(execFile), cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const app = fileURLToPath(new URL("./restless-app.mjs", import.meta.url));
@@ -27,6 +27,16 @@ test("a restless page gives byte-identical pictures", async () => {
   const saved = await readFile(join(root, first[0].file));
   for (let i = 0; i < 4; i++) assert.deepEqual((await run(config(), root)).map(r => r.share), [0, 0], `run ${i + 2}`);
   assert.ok(saved.equals(await readFile(join(root, first[0].file))));
+});
+test("many pictures at once are the same as one after another, and are told in order", async () => {
+  const many = atOnce => ({ ...config("#c33", ["a", "b", "c"].map((name, i) => `  - name: many-${name}\n    themes: [light, dark]\n    page: /?data=${["", "slow", "ready"][i]}`).join("\n")), atOnce });
+  const first = (await run(many(1), root)).map(r => r.file);
+  for (const atOnce of [8, 3]) { const told = []; const again = await run(many(atOnce), root, { onResult: r => told.push(r.file) }); assert.deepEqual(again.map(r => [r.file, r.share]), first.map(file => [file, 0])); assert.deepEqual(told, first); }
+});
+test("a film on the real server has the app to itself", () => {
+  const job = (name, more = {}) => ({ file: name, shot: { name, ...more } }), names = jobs => turns(jobs).map(group => group.map(({ file }) => file).join(" "));
+  assert.deepEqual(names([job("a"), job("b"), job("c"), job("live", { steps: [] }), job("live2", { steps: [] }), job("saved", { steps: [], answers: "x.json" }), job("d")]), ["a", "b c", "live", "live2", "saved d"]);
+  assert.deepEqual(names([job("live", { steps: [] }), job("a"), job("b")]), ["live", "a b"]); assert.deepEqual(names([]), []);
 });
 test("the app is stopped afterwards", async () => { await assert.rejects(fetch(`http://localhost:${port}`)); });
 test("a fetch started by the simulated clock finishes before capture", async () => {

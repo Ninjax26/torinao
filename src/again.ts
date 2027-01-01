@@ -17,8 +17,7 @@ const unless = (before: string, after: string) => before === after || plain(befo
 
 // Cleans a recording with the rules of today, because newer versions find more. places says where something changed, never what it was.
 export function cleanAgain(saved: Saved): { file: string; places: string[] } {
-  // New stand-ins for people go on after the ones that are already in the file.
-  const before = text(saved), cleaner = new Cleaner(Math.max(0, ...[...before.matchAll(/\bperson(\d{1,6})(?:@|%40)example\.com/g)].map(([, number]) => Number(number))));
+  const before = text(saved), cleaner = new Cleaner(before);
   const kept = (items: Saved["local"]) => items.map(({ name, value }) => ({ name, value: unless(value, String(cleaner.value(value, name))) }));
   // What is in a format of its own is only kept when nothing in it looks private.
   const bytes = (body: string) => cleaner.bytes(Buffer.from(body, "base64"))?.toString("base64") ?? "";
