@@ -54,8 +54,11 @@
     });
     let linked = true, view = panes.length > 1 ? "Both" : panes[0].side.label, timer = 0;
     const fit = () => {
-        for (const { side, pane, frame, room } of panes) {
+        // First what is shown, and only then how much room each one has.
+        for (const { side, pane } of panes)
             pane.classList.toggle("away", view !== "Both" && view !== side.label);
+        stage.classList.toggle("one", view !== "Both");
+        for (const { side, frame, room } of panes) {
             // The app is drawn smaller to keep the width it was recorded at, but never so small that nobody can read it. On a phone it shows
             // what it has for phones, if it has that.
             const { clientWidth, clientHeight } = room, phone = innerWidth <= 700 && Object.values(side.pages).some(page => /<meta\b[^>]*name=["']?viewport/i.test(data.texts[page]));
@@ -64,7 +67,6 @@
                 continue;
             Object.assign(frame.style, { width: `${clientWidth / share}px`, height: `${clientHeight / share}px`, transform: `scale(${share})` });
         }
-        stage.classList.toggle("one", view !== "Both");
     };
     const tell = (text) => { note.textContent = text; note.classList.add("on"); clearTimeout(timer); timer = window.setTimeout(() => note.classList.remove("on"), 7000); };
     // Once something happened in only one of them, every later difference may come from that and not from the new version.
@@ -126,7 +128,9 @@
                     part(pane, `only ${from.side.label} was used`);
             }
     });
-    new ResizeObserver(fit).observe(stage);
+    const sized = new ResizeObserver(fit);
+    for (const { room } of panes)
+        sized.observe(room);
     fit();
     for (const pane of panes)
         pane.begin();

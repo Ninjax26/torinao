@@ -186,6 +186,21 @@ test("one version can be shown alone, used alone, and both start over", () => lo
   await now.getByRole("link", { name: "List" }).click(); await now.getByText("List ?sort=1").waitFor(); assert.equal(await was.getByRole("heading", { name: "Teas" }).isVisible(), true);
   await shell.getByRole("button", { name: "Start over" }).click(); for (const side of [was, now]) { await side.getByRole("heading", { name: "Teas" }).waitFor(); await side.getByText("Green: true").waitFor({ state: "detached" }); }
 }));
+test("whichever version is shown, it fills all of its room", async () => {
+  for (const viewport of [{ width: 390, height: 760 }, { width: 1200, height: 800 }]) {
+    const context = await browser.newContext({ viewport }), page = await context.newPage();
+    try {
+      await page.goto(pathToFileURL(file).href); await page.frameLocator('iframe[title="After"]').getByRole("heading", { name: "Teas" }).waitFor();
+      for (const view of ["Before", "After", "Before", "Both", "After", "Both"]) {
+        await page.getByRole("button", { name: view, exact: true }).click(); await page.waitForTimeout(100);
+        for (const name of view === "Both" ? ["Before", "After"] : [view]) {
+          const off = await page.locator(`iframe[title="${name}"]`).evaluate(el => { const a = el.getBoundingClientRect(), b = el.parentElement.getBoundingClientRect(); return [b.width - a.width, b.height - a.height].map(Math.round); });
+          assert.ok(off.every(by => Math.abs(by) < 4), `${viewport.width} wide, ${view}: ${name} leaves ${off} empty`);
+        }
+      }
+    } finally { await context.close(); }
+  }
+});
 test("something that was not recorded is said, as in a live demo", () => look(async ({ was, now }) => {
   await now.locator("li", { hasText: "Sencha" }).getByRole("button").click(); for (const side of [was, now]) await side.getByText("Could not remove Sencha").waitFor();
   await now.getByText("This demo only has what was recorded.").or(now.getByText("That is not part of this demo.")).waitFor(); assert.equal(await now.getByRole("button", { name: "Hide" }).isVisible(), false);
