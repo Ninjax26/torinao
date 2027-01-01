@@ -46,6 +46,8 @@ export type Config = {
   date: string;
   localStorage: Record<string, string>;
   tolerance: number;
+  // How many pictures are taken at the same time. Without it, as many as the computer has room for, up to four.
+  atOnce?: number;
   // How to sign in with a test account, for pages that a server makes only then.
   login?: { page: string; steps: Step[] };
   // For live demos: the visitor gets a link to more, and one to torinao unless credit is false.
@@ -56,7 +58,7 @@ export type Config = {
 // Mistakes in shots.yml are reported in plain words, with the shot they belong to.
 export class ConfigError extends Error {}
 
-const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "themes", "devices", "viewport", "hide", "redact", "answers", "login", "readme", "demo", "strict", "shots"];
+const TOP = ["start", "url", "out", "scale", "date", "localStorage", "tolerance", "atOnce", "themes", "devices", "viewport", "hide", "redact", "answers", "login", "readme", "demo", "strict", "shots"];
 const SHOT = ["name", "page", "alt", "themes", "devices", "viewport", "selector", "fullPage", "hide", "redact", "answers", "login", "steps", "strict", "format", "zoom", "width"];
 
 type Raw = Record<string, unknown>;
@@ -227,6 +229,7 @@ export function parseConfig(source: string): Config {
     scale: raw.scale === undefined ? 2 : number(raw.scale, "scale", 1, 4),
     localStorage: Object.fromEntries(Object.entries(storage).map(([key, value]) => [key, String(value)])),
     tolerance: raw.tolerance === undefined ? 0.0002 : number(raw.tolerance, "tolerance", 0, 1),
+    ...(raw.atOnce === undefined ? {} : { atOnce: Math.round(number(raw.atOnce, "atOnce", 1, 16)) }),
   };
 }
 

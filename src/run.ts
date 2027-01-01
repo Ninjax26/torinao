@@ -1,9 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { launch } from "./browser.js";
 import { capture } from "./capture.js";
 import { compare, type Change } from "./compare.js";
-import { variants, type Config } from "./config.js";
+import { variants, type Config, type Shot, type Variant } from "./config.js";
 import { compareFilms } from "./film.js";
 import { signIn, type SignedIn } from "./login.js";
 import { saveReport } from "./report.js";
@@ -24,6 +25,20 @@ export class ShotsFailed extends Error {
   }
 }
 
+type Job = { shot: Shot; variant: Variant; file: string; path: string };
+// Pictures only look, so several can be taken at once. A film that uses the real server may change what the next one shows, so it
+// has the app to itself, in its turn. The first picture is also taken alone, while a dev server is still putting the app together.
+export function turns(jobs: Job[]): Job[][] {
+  const groups: Job[][] = []; let open = false;
+  for (const job of jobs) {
+    const alone = job.shot.steps !== undefined && !job.shot.answers;
+    if (alone || !open) groups.push([job]); else groups.at(-1)!.push(job);
+    if (!alone && !open && groups.length === 1) continue;
+    open = !alone;
+  }
+  return groups;
+}
+
 // root is the folder shots.yml is in. With write off, the project is not changed. With report set,
 // the new pictures and a summary go to that folder instead. With only, just the shot of that name is taken.
 // A shot that fails does not stop the others. Afterwards all failures are thrown together, as ShotsFailed.
@@ -41,18 +56,14 @@ export async function run(config: Config, root: string, { write = true, report =
       const moved = differs(before, now);
       if (moved) onMoved(before!, now);
       let signingIn: Promise<SignedIn> | undefined;
-      taking: for (const shot of shots) for (const variant of variants(shot)) {
-        const file = join(config.out, variant.file).split(sep).join("/"), path = resolve(root, file);
+      const jobs = shots.flatMap(shot => variants(shot).map((variant): Job => { const file = join(config.out, variant.file).split(sep).join("/"); return { shot, variant, file, path: resolve(root, file) }; }));
+      const one = async ({ shot, variant, file, path }: Job): Promise<() => void> => {
         let taken: Awaited<ReturnType<typeof capture>>;
         try { taken = await capture(browser, config, shot, variant, root, shot.login ? await (signingIn ??= signIn(browser, config)) : undefined); }
         catch (error) {
           if (stopped) throw error;
           const failure = { shot: shot.name, file: variant.file, message: (error as Error).message };
-          failures.push(failure);
-          onFail(failure);
-          // Without a browser, none of the others can be taken either.
-          if (!browser.isConnected()) break taking;
-          continue;
+          return () => { failures.push(failure); onFail(failure); };
         }
         const { data, steady, unredacted, unanswered, unsure = [] } = taken;
         const old = await readFile(path).catch(() => null);
@@ -62,10 +73,25 @@ export async function run(config: Config, root: string, { write = true, report =
           const share = await compareFilms(browser, old, data, shot.format);
           change = share === null ? { changed: true, share: 1, reason: "size" } : { changed: share > config.tolerance, share, reason: share > config.tolerance ? "pixels" : "same" };
         }
-        // On a new system every picture is replaced, so the set never mixes two of them.
-        if ((write || report) && (change.changed || moved)) fresh.set(variant.file, data);
-        const result = { file, steady, unredacted, unanswered, unsure, ...change };
-        results.push(result); onResult(result);
+        return () => {
+          // On a new system every picture is replaced, so the set never mixes two of them.
+          if ((write || report) && (change.changed || moved)) fresh.set(variant.file, data);
+          const result = { file, steady, unredacted, unanswered, unsure, ...change };
+          results.push(result); onResult(result);
+        };
+      };
+      const atOnce = config.atOnce ?? Math.min(4, availableParallelism());
+      for (const group of turns(jobs)) {
+        // Whatever finishes first, they are told in the order of shots.yml. Without a browser, none of the others can be taken either.
+        const done: (() => void)[] = []; let next = 0, told = 0;
+        const settled = await Promise.allSettled(Array.from({ length: Math.min(atOnce, group.length) }, async () => {
+          while (next < group.length && !stopped && browser.isConnected()) {
+            const at = next++; done[at] = await one(group[at]);
+            while (done[told]) done[told++]();
+          }
+        }));
+        for (const end of settled) if (end.status === "rejected") throw end.reason;
+        if (!browser.isConnected()) break;
       }
       saved = !(moved && failures.length);
       if (write && saved) {

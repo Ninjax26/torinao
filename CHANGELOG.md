@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.2
+
+### Security
+
+- **Recordings kept phone numbers, cards and bank accounts.** `torinao record` now replaces them with others of the same length, and
+  also PAN, Aadhaar and UPI ids. It takes out card security codes, passport and tax numbers, the code in links that reset a
+  password or accept an invitation, and keys such as the secret half of an AWS key, which was often only half removed.
+- **Run `npx torinao clean` once** to do the same in the recordings you already have. What was pushed before stays in the Git history.
+- A number that nothing marks as private still looks like any other. Read the file before you commit it.
+
+### Changed
+
+- Pictures are taken several at a time: on one computer, eight pictures took 4.4 seconds instead of 17.7, and four films with four pictures 63 instead of 224. `atOnce` in
+  `shots.yml` sets how many, and `atOnce: 1` is as before. A film that uses your real server still has the app to itself.
+
+### Fixed
+
+- **On a busy computer, an animation could be one frame late.** A few milliseconds of real time reached the page while it loaded, so a
+  picture of a canvas could change although nothing had changed. The clock of the page now stands still from the start.
+- A long id that happens to add up like a card number is not taken for one.
+
 ## 0.9.1
 
 ### Security

@@ -172,14 +172,14 @@ export class Session {
   }
 
   steps(): Step[] {
-    const ended = Date.now(), clean = (text: string) => this.cleaner.text(text);
+    const ended = Date.now(), clean = (text: string) => this.cleaner.sweep(this.cleaner.text(text));
     return this.heard.flatMap((item, i): Step[] => {
       if (item.kind === "press") return [{ kind: "press", key: item.key }];
       // The page shows the replaced addresses when it is filmed, so what is clicked is named the same way.
       const next = this.heard[i + 1], target = clean(item.target);
       if (item.kind === "scroll") return (next?.at ?? ended + 9999) - item.at > 1500 ? [{ kind: "scroll", target }] : [];
       // Clearing a field is an action too. Preserve leading and trailing whitespace.
-      if (item.kind === "type") return [{ kind: "type", target, text: clean(item.text) }];
+      if (item.kind === "type") return [{ kind: "type", target, text: this.cleaner.sweep(this.cleaner.typed(item.text, item.target)) }];
       if (item.kind === "choose") return [{ kind: "choose", target, option: clean(item.option) }];
       if (item.kind === "upload") return [{ kind: "upload", target, file: item.file.replace(/^.*[\\/]/s, "") }]; // Only a name: the page must not choose a file from elsewhere.
       return [{ kind: "click", target }];
