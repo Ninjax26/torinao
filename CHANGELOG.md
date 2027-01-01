@@ -12,8 +12,9 @@
 
 ### Changed
 
-- Pictures are taken several at a time: on one computer, eight pictures took 4.4 seconds instead of 17.7, and four films with four pictures 63 instead of 224. `atOnce` in
-  `shots.yml` sets how many, and `atOnce: 1` is as before. A film that uses your real server still has the app to itself.
+- Pictures are taken several at a time, one for each processor core and up to four. With four at once, eight pictures of a small
+  app took 4.8 seconds instead of 9.7, and four short films 12 instead of 21. `atOnce` in `shots.yml` sets how many, and
+  `atOnce: 1` is as before. A film that uses your real server still has the app to itself.
 
 ### Fixed
 

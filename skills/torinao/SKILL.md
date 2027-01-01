@@ -55,7 +55,9 @@ Exit codes: 0 is fine, 1 means that `npx torinao check` found a picture that is 
 - Steps really happen in the app. Use demo data, and ask before steps that send, buy or delete something.
 - Never write a password in `shots.yml`. Use `login` with `$TEST_PASSWORD` and a test account:
   https://github.com/Ninjax26/torinao#pages-behind-a-server-login
-- `.torinao/<name>.json` holds what the user's server answered. Ask them to read it before it is committed.
+- `.torinao/<name>.json` holds what the user's server answered. Passwords, keys, emails, phone and card numbers are replaced when
+  they are recognised, but names and other text stay. Ask them to read it before it is committed.
+- A recording from before 0.9.2 may still hold phone and card numbers. Run `npx torinao@latest clean`, and say what it changed.
 
 - `npx torinao demo <name> --pages` prepares a public demo on GitHub Pages. Show the user what it lists as public, and let them
   commit and push it themselves.
