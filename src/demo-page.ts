@@ -143,7 +143,13 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   const all = data.answers, WRITE = (item: Kept) => !/^(GET|HEAD)$/.test(item.method);
   const { differ, read, samePath } = match(() => JSON.stringify([all, data.sockets]));
   const spent = new Set(state.used);
-  const find = (method: string, url: URL, ask: string | undefined): { answer: Kept | null; instead: string[] } => {
+  // What someone typed earlier in the recording may be part of this answer, although the visitor has not done that here.
+  const typed = (value: unknown): string[] => typeof value === "string" ? value.length > 2 && value.length < 60 ? [value] : [] : value && typeof value === "object" ? Object.values(value).flatMap(typed) : [];
+  const ahead = (pick: number): string | undefined => {
+    const skipped = all.slice(0, pick).filter((item, i) => WRITE(item) && !spent.has(i)), known = all.filter((item, i) => i === pick ? false : i < pick && (!WRITE(item) || spent.has(i))).map(item => `${item.ask ?? ""} ${item.body}`).join(" ") + (all[pick].ask ?? "");
+    return skipped.flatMap(item => typed(read(item.ask))).find(text => all[pick].body.includes(JSON.stringify(text).slice(1, -1)) && !known.includes(JSON.stringify(text).slice(1, -1)));
+  };
+  const find = (method: string, url: URL, ask: string | undefined): { answer: Kept | null; instead: string[]; early?: string } => {
     const local = inside(url), path = local === null ? url.pathname : "/" + local; let instead: string[] = [], least = Infinity;
     let fits = all.flatMap((item, i) => {
       const saved = new URL(item.url);
@@ -160,10 +166,11 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     const next = all.findIndex((item, i) => i > state.at && WRITE(item)), end = next < 0 ? all.length : next;
     const here = fits.filter(i => i > state.at && i < end), fresh = (list: number[]) => list.find(i => !spent.has(i));
     const pick = WRITE(all[fits[0]]) ? fresh(fits) ?? fits.at(-1)! : fresh(here) ?? here.at(-1) ?? fits.filter(i => i <= state.at).at(-1) ?? fits[0];
+    const early = WRITE(all[pick]) ? ahead(pick) : undefined;
     spent.add(pick); state.used = [...spent];
     if (WRITE(all[pick])) { state.at = pick; asked?.(pick); }
     keep();
-    return { answer: all[pick], instead: [] };
+    return { answer: all[pick], instead: [], early };
   };
 
   // ---- Small notes for the visitor.
@@ -242,13 +249,14 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
     if (!/^https?:$/.test(url.protocol)) return realFetch(input, init);
     const method = request.method, type = request.headers.get("content-type") ?? "", upload = /multipart\/form-data/.test(type);
     const body = method === "GET" || method === "HEAD" || upload ? "" : await request.clone().text();
-    const { answer, instead } = find(method, url, body || undefined), here = inside(url);
+    const { answer, instead, early } = find(method, url, body || undefined), here = inside(url);
     if (!answer && here !== null && /^(GET|HEAD)$/.test(method) && isBuilt(here)) return realFetch(input, init);
     await wait(90, request.signal);
     if (!answer) {
       refuse(`${method} ${url.pathname}`, instead);
       return new Response(JSON.stringify({ error: "not_in_demo", message: "That is not part of this demo.", detail: "That is not part of this demo." }), { status: 503, headers: { "content-type": "application/json" } });
     }
+    if (early && performance.now() - touched < 2500) note(`In the recording, “${early}” was there before this, so you see it too.`);
     if (upload) note("This demo shows the recorded result. Your file was not sent anywhere.");
     const headers = new Headers(answer.type ? { "content-type": answer.type } : {}), empty = [204, 205, 304].includes(answer.status);
     let content: BodyInit | null = empty ? null : answer.body;

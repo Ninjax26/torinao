@@ -34,6 +34,7 @@ nav{display:flex;gap:26px;font-weight:700}nav a{text-decoration:none}nav a:hover
 h1{font-weight:900;font-size:clamp(44px,6.7vw,104px);line-height:1;letter-spacing:-.03em;text-wrap:balance}
 .lead p{font-size:clamp(18px,1.5vw,21px);max-width:34ch;margin-bottom:20px}
 .cmd{display:inline-flex;align-items:center;gap:18px;max-width:100%;font:600 17px Mono,monospace;color:#fff;background:#0d1326;border:0;border-radius:12px;padding:16px 18px;cursor:pointer}
+.lead .does{font-size:16px;line-height:1.45;margin:16px 0 0;max-width:44ch}.does code{font:600 15px Mono,monospace;white-space:nowrap}
 .cmd span{color:var(--mark);font:700 15px Zen,sans-serif}
 .film{position:relative;aspect-ratio:8/5;border-radius:clamp(10px,1.4vw,20px);overflow:hidden;outline:4px solid #fff;touch-action:pan-y}
 .film canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -72,6 +73,7 @@ footer p{max-width:44ch;margin:22px 0 48px;font-size:20px}footer div{display:fle
     <div>
       <p>Films in your README that are made again when the design changes, <a href="#try">a live demo with no server</a>, and <a href="#compare">old and new side by side</a> on every pull request.</p>
       <button class="cmd" type="button" id="copy">npx torinao init <span aria-live="polite">Copy</span></button>
+      <p class="does">Run it in your project. It takes the first pictures, adds a place for them to your README, and writes a GitHub Action. Nothing is pushed. Then record your first film: <code>npx torinao record demo</code></p>
     </div>
   </div>
   <div class="film">
@@ -97,9 +99,9 @@ $ npx torinao demo --pages</pre>
 </section>
 <section class="both" id="compare">
   <h2>Click in one version. The other follows.</h2>
-  <div class="say"><p>Add Oolong on one side, or remove Assam. Both versions really run here, and neither has a server. Things are found by their words, so it works although the whole layout changed.</p><p>Then press “Pick one for me”. The old version has no such button, so nothing is pressed there, and the page says so.</p></div>
+  <div class="say"><p>Add Oolong on one side, or remove Assam. Both versions really run here, and neither has a server. Things are found by their words, so it works although the whole layout changed.</p><p>Then press “Pick one for me”. The old version has no such button, so nothing is pressed there, and it is marked as out of step until you start over.</p></div>
   <iframe src="compare.html" title="The old and the new version of Tea shelf, next to each other" loading="lazy"></iframe>
-  <div class="say"><pre>$ npx torinao compare --pr</pre><p>After that, every pull request gets a page like this one, in GitHub’s new Artifacts tab.</p></div>
+  <div class="say"><pre>$ npx torinao compare --pr</pre><p>After that, every pull request gets a page like this one, in GitHub’s new Artifacts tab. Everyone who wants to see it turns that on once in GitHub: profile picture, Feature preview, Pull Request Artifacts.</p></div>
   <p class="links"><a href="https://github.com/Ninjax26/torinao-pages-test/pull/1">See it on a pull request</a><a href="https://github.com/Ninjax26/torinao/tree/main#compare-two-versions-by-clicking">Set it up for your app</a></p>
 </section>
 <section id="how">

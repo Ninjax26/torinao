@@ -150,8 +150,8 @@ server, so there is **no signup, no server to run and no AI bill**.
 - **Only what you recorded works.** Someone who asks for anything else is told so, and is shown the nearest thing that was
   recorded. They never get the answer to a different question. So record a few good examples, not just one.
   If your app stops because of it and leaves an empty page, the visitor gets a "Start over" button.
-- **It follows the visitor.** A new item shows up after they add it, and not before. If they do things in another order than
-  you did, a later change can show up early.
+- **It follows the visitor.** A new item shows up after they add it, and not before. If your server answers every change with the
+  whole list, and they do things in another order than you did, something can show up early. Then a note says so.
 - **Nothing is kept.** A small "Demo" label at the bottom starts it over. What visitors have stored for your site is left alone.
 - **Everything in it is public**, including pictures and PDFs from the recording. Torinao lists them when it makes the demo.
   Record with sample data.
@@ -212,7 +212,7 @@ builds both versions, puts them into one page, and a comment leads to it.
 - **The page is in GitHub's new Artifacts tab,** which GitHub still calls a preview. Everyone who wants to see it turns it on once:
   profile picture, Feature preview, Pull Request Artifacts. GitHub may still change how it works.
 - **Things are found by their words,** not by their place. If you renamed "Add tea" to "Save", nothing is pressed in the other
-  version, and the page says what is missing there. Then you can go on in each one by itself.
+  version, and the page says what is missing there. That version is then marked as out of step until you start over.
 - **Only what you recorded works,** as in a [live demo](#give-your-app-a-live-demo), and everyone who can see your pull requests can
   read what is in the recording.
 - **What GitHub's page does not allow:** anything from another site, such as fonts or scripts from a CDN, videos and sound,

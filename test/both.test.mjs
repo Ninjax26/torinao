@@ -139,6 +139,37 @@ test("says what the other version does not have, and presses nothing instead", (
   await now.getByRole("button", { name: "Export" }).click(); await shell.getByText("Before: there is no “Export”.").waitFor();
   assert.deepEqual(await teas(was), ["Sencha", "Assam"]); assert.equal(await was.locator("#said").textContent(), "");
 }));
+test("once something happened in only one version, it stays marked until both start over", () => look(async ({ was, now, shell }) => {
+  const mark = shell.locator(".apart:visible"), again = shell.getByRole("button", { name: "Start over" });
+  await now.getByRole("button", { name: "Export" }).click(); await shell.getByText("Out of step: no “Export” here").waitFor(); assert.equal(await shell.locator(".pane", { hasText: "Before" }).locator(".apart:visible").count(), 1);
+  // Other things that work in both do not take the mark away.
+  await now.getByText("Only green").click(); await was.getByText("Green: true").waitFor(); assert.equal(await mark.count(), 1);
+  await again.click(); for (const side of [was, now]) await side.getByText("Green: true").waitFor({ state: "detached" }); assert.equal(await mark.count(), 0);
+  await shell.getByLabel("Use both at once").uncheck(); await now.getByText("Only green").click(); await shell.getByText("Out of step: only After was used").waitFor(); assert.equal(await mark.count(), 1);
+}));
+test("on a phone, the version that follows shows what changed", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 640 } }), page = await context.newPage();
+  try {
+    const { root, config } = await project(), long = name => ({ "index.html": `<!doctype html><html><head><title>x</title><meta name="viewport" content="width=device-width"></head><body>${name}<div style="height:900px">Above</div><ul><li>Sencha</li></ul><div style="height:900px">Below</div><script>addEventListener("click", event => { if (event.target.id === "add") setTimeout(() => { const li = document.createElement("li"); li.textContent = "Oolong"; document.querySelector("ul").append(li); }, 120); });</script></body></html>` });
+    await put(join(root, "a"), long('<button id="add">Add</button>')); await put(join(root, "b"), long('<button id="add">Add</button>'));
+    const { file } = await makeBoth(root, config, "teas", { before: "a", after: "b", out: "both.html", say() {} }); await page.goto(pathToFileURL(file).href);
+    const [was, now] = ["Before", "After"].map(name => page.frameLocator(`iframe[title="${name}"]`)); await was.getByText("Above").waitFor(); await now.getByRole("button", { name: "Add" }).click(); await was.getByText("Oolong").waitFor();
+    // The app is not made smaller here, because it has something for phones.
+    assert.equal(await page.locator('iframe[title="Before"]').evaluate(el => el.style.transform), "scale(1)");
+    const inView = () => was.getByText("Oolong").evaluate(el => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; });
+    for (let i = 0; i < 40 && !await inView(); i++) await page.waitForTimeout(50); assert.ok(await inView());
+    // Only inside that version. The page around it, and the one that is used, stay where they are.
+    assert.deepEqual([await page.evaluate(() => scrollY), await now.locator("body").evaluate(() => scrollY)], [0, 0]);
+  } finally { await context.close(); }
+});
+test("an answer that already holds something from earlier in the recording says so", () => look(async ({ now }) => {
+  const note = now.getByText("In the recording, “Oolong” was there before this, so you see it too.");
+  await now.locator("li", { hasText: "Assam" }).getByRole("button").click(); await now.getByText("Removed Assam").waitFor(); await note.waitFor();
+}));
+test("nothing is said when things happen in the order of the recording", () => look(async ({ now, page }) => {
+  await now.getByLabel("New tea").fill("Oolong"); await now.getByRole("button", { name: "Save" }).click(); await now.getByText("Added Oolong by Save").waitFor();
+  await now.locator("li", { hasText: "Assam" }).getByRole("button").click(); await now.getByText("Removed Assam").waitFor(); await page.waitForTimeout(200); assert.equal(await now.getByText("In the recording").count(), 0);
+}));
 test("routers, links, other pages of the site and going back work", () => look(async ({ was, now, shell }) => {
   await now.getByRole("link", { name: "List" }).click(); for (const side of [was, now]) await side.getByText("List ?sort=1").waitFor(); assert.deepEqual(await shell.locator(".where").allTextContents(), ["/list?sort=1", "/list?sort=1"]);
   await was.getByRole("link", { name: "Down" }).click(); await shell.getByText("/list?sort=1#end").nth(1).waitFor();
