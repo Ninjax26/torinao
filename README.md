@@ -19,7 +19,7 @@ It runs on your computer. Passwords, keys, emails, phone numbers and card number
 Both open a small sample app whose server is switched off. Make them for yours: [live demo](#give-your-app-a-live-demo),
 [side by side](#compare-two-versions-by-clicking).
 
-[Website](https://ninjax26.github.io/torinao/) · [49-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [What a recording keeps (27 seconds)](https://ninjax26.github.io/torinao/private.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
+[Website](https://ninjax26.github.io/torinao/) · [45-second video](https://ninjax26.github.io/torinao/torinao.mp4) · [Start](#start) · [Record your app](#film-your-real-app-login-and-all) · [Live demo](#give-your-app-a-live-demo) · [Compare versions](#compare-two-versions-by-clicking) · [GitHub Action](#let-github-do-it) · [Privacy](#privacy) · [Limits](#what-it-cannot-do-yet)
 
 ![The same invoice app before and after a redesign. In both films a cursor makes the same clicks, although the button has moved.](docs/before-after.webp)
 

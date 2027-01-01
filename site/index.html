@@ -55,13 +55,13 @@ pre{font:500 15px/1.65 Mono,monospace;background:#e8f1ec;border-radius:14px;padd
 .both{background:#0d1326;color:#fff}.both iframe{display:block;width:100%;height:720px;border:0;border-radius:16px;outline:4px solid #fff;margin:34px 0;background:#0d1117}
 .say{display:grid;grid-template-columns:1fr 1fr;gap:18px 64px;align-items:center}.say p{max-width:56ch}.both pre{background:#070b18;color:#fff}.both .links{margin-top:22px}
 .links{display:flex;flex-wrap:wrap;gap:8px 26px;font-weight:700}.links a{text-underline-offset:5px}
-.launch{background:var(--old);color:#fff}.launch video{display:block;width:100%;border-radius:14px;aspect-ratio:16/9;background:#000}
+.launch{background:var(--old);color:#fff;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:36px 64px;align-items:center}.launch p{max-width:40ch;font-size:20px}.launch video{display:block;width:100%;border-radius:16px;aspect-ratio:1;background:#0d1326;outline:4px solid #fff}
 .fit{display:grid;grid-template-columns:1fr 1fr;gap:40px 72px}.fit ul{padding:0;list-style:none}.fit li{padding:13px 0;border-top:1px solid #b9ccc2;max-width:52ch}
-.privacy{background:var(--mark);display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:36px 64px;align-items:center}.privacy video{display:block;width:100%;aspect-ratio:1;border-radius:16px;background:#0d1326;outline:4px solid var(--ink)}.privacy p{max-width:56ch;font-size:20px}.privacy p+p{margin-top:16px}
+.privacy{background:var(--mark)}.privacy p{max-width:62ch;font-size:20px}.privacy p+p{margin-top:16px}
 footer{background:var(--new);color:#fff;padding:clamp(56px,8vw,112px) var(--gap) 40px}
 .jp{font-family:ZenJP,sans-serif;font-weight:900;font-size:clamp(74px,17vw,260px);line-height:1;letter-spacing:-.02em}
 footer p{max-width:44ch;margin:22px 0 48px;font-size:20px}footer div{display:flex;flex-wrap:wrap;gap:10px 28px;font-weight:700}
-@media(max-width:760px){.lead,.row,.fit,.try,.say,.privacy{grid-template-columns:1fr}nav{gap:18px}nav a{white-space:nowrap}nav a[href="#how"],nav a[href="#compare"]{display:none}.both iframe{height:760px}.under{font-size:16px;gap:12px}.under span{white-space:nowrap}.try iframe{height:700px}.cmd{font-size:15px;gap:12px;padding:14px}.knob::after{width:38px;height:38px}}
+@media(max-width:760px){.lead,.row,.fit,.try,.say,.launch{grid-template-columns:1fr}nav{gap:18px}nav a{white-space:nowrap}nav a[href="#how"],nav a[href="#compare"]{display:none}.both iframe{height:760px}.under{font-size:16px;gap:12px}.under span{white-space:nowrap}.try iframe{height:700px}.cmd{font-size:15px;gap:12px;padding:14px}.knob::after{width:38px;height:38px}}
 </style>
 </head>
 <body>
@@ -119,12 +119,12 @@ $ npx torinao demo --pages</pre>
 <pre><b>torinao</b> · This pull request
 changes 1 of 1 picture.</pre></div>
 </section>
-<section class="launch"><h2>All of it in 49 seconds</h2><video controls preload="none" poster="poster.jpg" src="torinao.mp4"></video></section>
+<section class="launch"><div><h2>All of it in 45 seconds</h2><p>One recording of a small tea shop app. From it come the live demo, the README video, the side-by-side page, and a saved file with the private numbers swapped.</p></div><video controls playsinline preload="none" poster="poster.jpg" src="torinao.mp4"></video></section>
 <section class="fit">
   <div><h2>Good for</h2><ul><li>Web apps that show themselves in a README, docs or a landing page</li><li>Apps behind a login. The film needs no login or server after you record it. Pages your server builds need a test account</li><li>Apps with many pages. Several pictures are taken at the same time</li><li>Apps with AI answers. The saved answer is used, so filming costs nothing</li><li>Light and dark, desktop, tablet and phone</li><li>Pull requests that change how the app looks</li><li>macOS, Linux and Windows</li></ul></div>
   <div><h2>Not for</h2><ul><li>Phone or desktop apps</li><li>One video you will never retake. A screen recorder is quicker</li><li>Live demos and side by side for apps whose own server makes the pages, as many Next.js apps do</li></ul></div>
 </section>
-<section class="privacy"><div><h2>It runs on your computer</h2><p>There is no account, no tracking and no Torinao server. You sign in yourself, and that login is deleted when you finish.</p><p>Passwords, keys, emails, phone numbers, cards and bank accounts that Torinao recognises are replaced before the recording is saved. The stand-ins keep their shape, so your app still works.</p><p>No automatic cleaning finds everything, and names, pictures and other text stay. Read the file before you commit it, or record with a demo account.</p><p class="links"><a href="https://github.com/Ninjax26/torinao/tree/main#privacy">What is taken out and what is not</a></p></div><video controls playsinline preload="none" poster="private.jpg" src="private.mp4" aria-label="A customer’s phone and card numbers are replaced in a recording, and the demo still works"></video></section>
+<section class="privacy"><div><h2>It runs on your computer</h2><p>There is no account, no tracking and no Torinao server. You sign in yourself, and that login is deleted when you finish.</p><p>Passwords, keys, emails, phone numbers, cards and bank accounts that Torinao recognises are replaced before the recording is saved. The stand-ins keep their shape, so your app still works.</p><p>No automatic cleaning finds everything, and names, pictures and other text stay. Read the file before you commit it, or record with a demo account.</p><p class="links"><a href="https://github.com/Ninjax26/torinao/tree/main#privacy">What is taken out and what is not</a></p></div></section>
 </main>
 <footer>
   <div class="jp" lang="ja">撮り直し</div>
