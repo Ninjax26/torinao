@@ -2,6 +2,15 @@
 
 ## 0.9.3
 
+### Security
+
+- **Passwords and phone numbers outside JSON were kept,** such as `login(password: "...")` in a GraphQL query, the fields of an HTML
+  form, XML and tables. Their names now count there too.
+- **More private numbers are found:** fields such as `contactNumber`, `phones`, `bankAccount` and `passport`, several numbers in one field,
+  a phone or card that is an object of its own, `wa.me` links, and US social security numbers. Other secrets in a field for
+  phones, such as an email next to the number, are taken out too.
+- **Run `npx torinao clean` once** to do the same in the recordings you already have. What was pushed before stays in the Git history.
+
 ### Fixed
 
 - **Side by side on a phone: the change was out of view.** The version that follows now scrolls to what changed, and an app with a
@@ -9,6 +18,7 @@
 - **Side by side: a version that could not follow stays marked as out of step** until you start over. Before, the note went away
   after a few seconds, and the next difference looked like a mistake in the new version.
 - Side by side: after "Before" was pressed, the old version filled only half of its room.
+- When the browser stops halfway, every picture that is missing is named, and the message says what to try.
 - A live demo says so when an answer already holds something from earlier in the recording that the visitor has not done. For
   example, a list with a new item in it, when they only removed another one.
 

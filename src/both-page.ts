@@ -381,7 +381,7 @@ export async function shell(boxedText: string) {
   again.type = "button"; again.onclick = () => { note.classList.remove("on"); again.classList.remove("due"); for (const pane of panes) { pane.apart.hidden = true; pane.begin(); } };
   made.href = "https://github.com/Ninjax26/torinao"; made.target = "_blank"; made.rel = "noopener";
   bar.append(views, ...(panes.length > 1 ? [link] : []), again, note, made);
-  root.replaceChildren(bar, stage);
+  root.setAttribute("role", "main"); root.replaceChildren(bar, stage);
 
   addEventListener("message", event => {
     const from = panes.find(({ frame }) => frame.contentWindow === event.source), message = event.data; if (!from || message?.torinao !== 1) return;

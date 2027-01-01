@@ -3,7 +3,7 @@ import type { Box } from "./both-page.js";
 import type { fakeSockets, matcher } from "./sockets.js";
 
 // file: the answer is a file next to the page. Its body is empty here.
-export type DemoData = Omit<Saved, "about" | "answers" | "databases"> & { databases?: Database[] } & { answers: (Saved["answers"][number] & { file?: string })[]; settings: [string, string][]; page: string; built: string[]; link?: { href: string; text: string }; credit: boolean };
+export type DemoData = Omit<Saved, "about" | "answers" | "databases"> & { databases?: Database[] } & { answers: (Saved["answers"][number] & { file?: string })[]; settings: [string, string][]; page: string; built: string[]; typed?: string[]; link?: { href: string; text: string }; credit: boolean };
 
 type Path = { keyPath?: string; keyPathArray?: string[] };
 // The browser's database, as Playwright writes it down.
@@ -144,8 +144,10 @@ export function demoPage(data: DemoData, match: typeof matcher, sockets: typeof 
   const { differ, read, samePath } = match(() => JSON.stringify([all, data.sockets]));
   const spent = new Set(state.used);
   // What someone typed earlier in the recording may be part of this answer, although the visitor has not done that here.
-  const typed = (value: unknown): string[] => typeof value === "string" ? value.length > 2 && value.length < 60 ? [value] : [] : value && typeof value === "object" ? Object.values(value).flatMap(typed) : [];
+  // Only words that were typed into the app count, because settings such as "user" are in many answers.
+  const words = new Set(data.typed), typed = (value: unknown): string[] => typeof value === "string" ? words.has(value.trim()) ? [value.trim()] : [] : value && typeof value === "object" ? Object.values(value).flatMap(typed) : [];
   const ahead = (pick: number): string | undefined => {
+    if (!words.size) return undefined;
     const skipped = all.slice(0, pick).filter((item, i) => WRITE(item) && !spent.has(i)), known = all.filter((item, i) => i === pick ? false : i < pick && (!WRITE(item) || spent.has(i))).map(item => `${item.ask ?? ""} ${item.body}`).join(" ") + (all[pick].ask ?? "");
     return skipped.flatMap(item => typed(read(item.ask))).find(text => all[pick].body.includes(JSON.stringify(text).slice(1, -1)) && !known.includes(JSON.stringify(text).slice(1, -1)));
   };

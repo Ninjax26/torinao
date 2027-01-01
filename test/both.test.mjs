@@ -76,7 +76,7 @@ const said = [];
 let browser, server, address, file, made;
 before(async () => {
   browser = await engines[process.env.TORINAO_DEMO_BROWSER ?? "chromium"].launch();
-  made = await project();
+  made = await project("    steps:\n      - type: { into: New tea, text: Oolong }\n");
   ({ file } = await makeBoth(made.root, made.config, "teas", { before: "old", out: "both.html", say: text => said.push(text) }));
   // GitHub gives the page to a frame like this one, which puts it in as text.
   server = createServer(async (request, response) => {
