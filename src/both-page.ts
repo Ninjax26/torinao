@@ -357,15 +357,16 @@ export async function shell(boxedText: string) {
 
   let linked = true, view = panes.length > 1 ? "Both" : panes[0].side.label, timer = 0;
   const fit = () => {
-    for (const { side, pane, frame, room } of panes) {
-      pane.classList.toggle("away", view !== "Both" && view !== side.label);
+    // First what is shown, and only then how much room each one has.
+    for (const { side, pane } of panes) pane.classList.toggle("away", view !== "Both" && view !== side.label);
+    stage.classList.toggle("one", view !== "Both");
+    for (const { side, frame, room } of panes) {
       // The app is drawn smaller to keep the width it was recorded at, but never so small that nobody can read it. On a phone it shows
       // what it has for phones, if it has that.
       const { clientWidth, clientHeight } = room, phone = innerWidth <= 700 && Object.values(side.pages).some(page => /<meta\b[^>]*name=["']?viewport/i.test(data.texts[page]));
       const share = phone ? 1 : Math.min(1, Math.max(.6, clientWidth / data.width)); if (!clientWidth) continue;
       Object.assign(frame.style, { width: `${clientWidth / share}px`, height: `${clientHeight / share}px`, transform: `scale(${share})` });
     }
-    stage.classList.toggle("one", view !== "Both");
   };
   const tell = (text: string) => { note.textContent = text; note.classList.add("on"); clearTimeout(timer); timer = window.setTimeout(() => note.classList.remove("on"), 7000); };
   // Once something happened in only one of them, every later difference may come from that and not from the new version.
@@ -393,6 +394,6 @@ export async function shell(boxedText: string) {
     if (message.missed) { console.info(`Torinao: ${from.side.label}: ${message.missed}`); tell(`${from.side.label}: ${message.missed}.`); if (message.lost !== undefined) part(from, message.lost ? `no “${message.lost}” here` : "something is missing here"); }
     if (message.act) for (const pane of others) { if (linked) pane.send({ torinao: 1, act: message.act }); else if (/^(click|type|choose|write)$/.test(message.act.kind)) part(pane, `only ${from.side.label} was used`); }
   });
-  new ResizeObserver(fit).observe(stage); fit();
+  const sized = new ResizeObserver(fit); for (const { room } of panes) sized.observe(room); fit();
   for (const pane of panes) pane.begin();
 }
