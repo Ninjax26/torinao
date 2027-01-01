@@ -273,20 +273,54 @@ export function boxed(input: FrameInput): Box {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
     el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); el.dispatchEvent(new Event("change", { bubbles: true }));
   };
+  // Scrolls only inside this version. The browser's own way may also move the page around it.
+  const bring = (el: Element, middle = false) => {
+    for (let box = el.parentElement; box; box = box.parentElement) {
+      const top = box === document.documentElement || box === document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY), page = document.scrollingElement;
+      if (top && (box === document.body || !page)) continue;
+      const pane = top ? page! : box; if (!top && !/auto|scroll/.test(getComputedStyle(box).overflowY) || pane.scrollHeight <= pane.clientHeight) continue;
+      const { top: from, bottom: to, height } = el.getBoundingClientRect(), start = top ? 0 : box.getBoundingClientRect().top, size = top ? real.innerHeight : box.clientHeight;
+      if (from >= start && to <= start + size) continue;
+      pane.scrollTop += middle || height > size ? from - start - Math.max(8, (size - height) / 2) : from < start ? from - start - 8 : to - start - size + 8;
+    }
+  };
+  // The words on the page, and which of them someone can see without scrolling.
+  const words = () => {
+    const found = new Map<string, Element>(), near = new Set<string>(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let i = 0; i < 4000 && walk.nextNode(); i++) {
+      const text = tidy(walk.currentNode.textContent), el = walk.currentNode.parentElement; if (!text || !el || /^(SCRIPT|STYLE)$/.test(el.tagName) || !seen(el)) continue;
+      if (!found.has(text)) found.set(text, el); const { top, bottom } = el.getBoundingClientRect(); if (bottom > 0 && top < real.innerHeight) near.add(text);
+    }
+    return { found, near };
+  };
+  // What a click changed may be further down in this version, where nobody would notice it.
+  const reveal = async (before: ReturnType<typeof words>) => {
+    let moved = performance.now(); const began = moved, watch = new MutationObserver(() => { moved = performance.now(); });
+    watch.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    while (performance.now() - began < 1500 && performance.now() - Math.max(moved, began + 250) < 120) await new Promise(done => setTimeout(done, 40));
+    watch.disconnect(); if (!following) return;
+    const now = words(), fresh = [...now.found].filter(([text]) => !before.found.has(text));
+    if (!fresh.length || fresh.some(([text]) => now.near.has(text)) || [...before.near].some(text => !now.found.has(text))) return;
+    const el = fresh[0][1]; bring(el.closest("li,tr,article,[role=row],[role=listitem]") ?? el, true);
+  };
   const follow = async (act: any) => {
-    following = true;
+    following = true; const before = /^(click|choose|key)$/.test(act.kind) ? words() : null;
+    await copy(act); if (before) void reveal(before);
+  };
+  const copy = async (act: any) => {
     if (act.kind === "outside") return await press(document.body);
     let found: Element | string = document.activeElement ?? document.body;
     // This version may need a moment longer to get there.
     if (act.what) for (const end = performance.now() + 2000; typeof (found = look(act.what)) === "string" && performance.now() < end;) await new Promise(done => setTimeout(done, 80));
     // A key only matters where the app listens for it, so it is no loss.
-    if (typeof found === "string") { if (act.kind !== "key") tell({ missed: found }); return; }
+    if (typeof found === "string") { if (act.kind !== "key") tell({ missed: found, lost: act.what.name }); return; }
     const el = found as HTMLElement;
-    if ((el as HTMLButtonElement).disabled && act.kind !== "key") return tell({ missed: `“${act.what.name}” cannot be used` });
-    if (act.kind === "click") { el.scrollIntoView({ block: "nearest" }); await press(el, () => look(act.what)); }
+    if ((el as HTMLButtonElement).disabled && act.kind !== "key") return tell({ missed: `“${act.what.name}” cannot be used`, lost: act.what.name });
+    if (act.kind !== "key") bring(el);
+    if (act.kind === "click") await press(el, () => look(act.what));
     else if (act.kind === "type") { if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) enter(el as HTMLInputElement, act.value); }
     else if (act.kind === "write") { el.textContent = act.value; el.dispatchEvent(new InputEvent("input", { bubbles: true })); }
-    else if (act.kind === "choose") { const list = el as HTMLSelectElement, option = [...list.options ?? []].find(({ label }) => label === act.value); if (!option) return tell({ missed: `“${act.what.name}” has no “${act.value}”` }); list.value = option.value; for (const kind of ["input", "change"]) list.dispatchEvent(new Event(kind, { bubbles: true })); }
+    else if (act.kind === "choose") { const list = el as HTMLSelectElement, option = [...list.options ?? []].find(({ label }) => label === act.value); if (!option) return tell({ missed: `“${act.what.name}” has no “${act.value}”`, lost: act.value }); list.value = option.value; for (const kind of ["input", "change"]) list.dispatchEvent(new Event(kind, { bubbles: true })); }
     else if (act.kind === "key") for (const kind of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(kind, { bubbles: true, cancelable: true, composed: true, ...act.key }));
   };
   let queue = Promise.resolve();
@@ -305,10 +339,10 @@ export async function shell(boxedText: string) {
   const safe = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
 
   const panes = data.sides.map(side => {
-    const pane = make("div", "pane"), head = make("div", "head"), label = make("b", "", side.label), where = make("span", "where"), room = make("div", "room"), frame = make("iframe", "");
+    const pane = make("div", "pane"), head = make("div", "head"), label = make("b", "", side.label), apart = make("span", "apart"), where = make("span", "where"), room = make("div", "room"), frame = make("iframe", "");
     frame.title = side.label;
     // The app is kept apart from this page, also where there is no frame of GitHub around it.
-    frame.setAttribute("sandbox", "allow-scripts"); head.append(label, where); room.append(frame); pane.append(head, room); stage.append(pane);
+    frame.setAttribute("sandbox", "allow-scripts"); apart.hidden = true; head.append(label, apart, where); room.append(frame); pane.append(head, room); stage.append(pane);
     const start = new URL(side.start, side.origin).href, home = new URL(side.base, side.origin).href;
     let ready = false; const held: unknown[] = [];
     const open = (address: string, kept: [string, string][] | null) => {
@@ -318,20 +352,24 @@ export async function shell(boxedText: string) {
       const input = { ...rest, pages: {}, url: address, kept, files: Object.fromEntries(Object.entries(files).map(([name, [type, text, base64]]) => [name, [type, data.texts[text], base64]])), code: side.scripts.map(({ text }) => data.texts[text]) };
       frame.srcdoc = `<!doctype html><script>(function(){var box=(${boxedText})(${safe(input)});(function(window,self,globalThis,location,history,top,parent,box){${data.texts[demo]}\n}).apply(undefined,__torinao.list.concat(box))})()</script>${data.texts[side.pages[page]]}`;
     };
-    return { side, pane, frame, room, where, begin: () => open(start, null), open, take: () => { ready = true; for (const message of held.splice(0)) frame.contentWindow!.postMessage(message, "*"); }, send: (message: unknown) => { if (ready) frame.contentWindow!.postMessage(message, "*"); else held.push(message); } };
+    return { side, pane, frame, room, where, apart, begin: () => open(start, null), open, take: () => { ready = true; for (const message of held.splice(0)) frame.contentWindow!.postMessage(message, "*"); }, send: (message: unknown) => { if (ready) frame.contentWindow!.postMessage(message, "*"); else held.push(message); } };
   });
 
   let linked = true, view = panes.length > 1 ? "Both" : panes[0].side.label, timer = 0;
   const fit = () => {
     for (const { side, pane, frame, room } of panes) {
       pane.classList.toggle("away", view !== "Both" && view !== side.label);
-      // The app is drawn smaller to keep the width it was recorded at, but never so small that nobody can read it.
-      const { clientWidth, clientHeight } = room, share = Math.min(1, Math.max(.6, clientWidth / data.width)); if (!clientWidth) continue;
+      // The app is drawn smaller to keep the width it was recorded at, but never so small that nobody can read it. On a phone it shows
+      // what it has for phones, if it has that.
+      const { clientWidth, clientHeight } = room, phone = innerWidth <= 700 && Object.values(side.pages).some(page => /<meta\b[^>]*name=["']?viewport/i.test(data.texts[page]));
+      const share = phone ? 1 : Math.min(1, Math.max(.6, clientWidth / data.width)); if (!clientWidth) continue;
       Object.assign(frame.style, { width: `${clientWidth / share}px`, height: `${clientHeight / share}px`, transform: `scale(${share})` });
     }
     stage.classList.toggle("one", view !== "Both");
   };
   const tell = (text: string) => { note.textContent = text; note.classList.add("on"); clearTimeout(timer); timer = window.setTimeout(() => note.classList.remove("on"), 7000); };
+  // Once something happened in only one of them, every later difference may come from that and not from the new version.
+  const part = (pane: typeof panes[number], why: string) => { if (!pane.apart.hidden) return; pane.apart.textContent = `Out of step: ${why}`; pane.apart.hidden = false; again.classList.add("due"); };
   const views = make("div", "views"); views.setAttribute("role", "group"); views.setAttribute("aria-label", "Show");
   for (const name of panes.length > 1 ? ["Both", ...panes.map(({ side }) => side.label)] : []) {
     const button = make("button", "", name); button.type = "button"; button.setAttribute("aria-pressed", String(name === view));
@@ -339,7 +377,7 @@ export async function shell(boxedText: string) {
   }
   const link = make("label", "link"), box = make("input", ""), again = make("button", "again", "Start over"), made = make("a", "made", "torinao");
   box.type = "checkbox"; box.checked = true; box.onchange = () => { linked = box.checked; }; link.append(box, "Use both at once");
-  again.type = "button"; again.onclick = () => { note.classList.remove("on"); for (const pane of panes) pane.begin(); };
+  again.type = "button"; again.onclick = () => { note.classList.remove("on"); again.classList.remove("due"); for (const pane of panes) { pane.apart.hidden = true; pane.begin(); } };
   made.href = "https://github.com/Ninjax26/torinao"; made.target = "_blank"; made.rel = "noopener";
   bar.append(views, ...(panes.length > 1 ? [link] : []), again, note, made);
   root.replaceChildren(bar, stage);
@@ -352,8 +390,8 @@ export async function shell(boxedText: string) {
     if (typeof message.open === "string") from.open(message.open, message.kept);
     if (message.away) tell(`Other sites do not open here: ${message.away}`);
     // What could not be followed is worth knowing: it is often what changed.
-    if (message.missed) { console.info(`Torinao: ${from.side.label}: ${message.missed}`); tell(`${from.side.label}: ${message.missed}.`); }
-    if (message.act && linked) for (const pane of others) pane.send({ torinao: 1, act: message.act });
+    if (message.missed) { console.info(`Torinao: ${from.side.label}: ${message.missed}`); tell(`${from.side.label}: ${message.missed}.`); if (message.lost !== undefined) part(from, message.lost ? `no “${message.lost}” here` : "something is missing here"); }
+    if (message.act) for (const pane of others) { if (linked) pane.send({ torinao: 1, act: message.act }); else if (/^(click|type|choose|write)$/.test(message.act.kind)) part(pane, `only ${from.side.label} was used`); }
   });
   new ResizeObserver(fit).observe(stage); fit();
   for (const pane of panes) pane.begin();

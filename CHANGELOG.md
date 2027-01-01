@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.3
+
+### Fixed
+
+- **Side by side on a phone: the change was out of view.** The version that follows now scrolls to what changed, and an app with a
+  layout for phones shows that one and is not made smaller.
+- **Side by side: a version that could not follow stays marked as out of step** until you start over. Before, the note went away
+  after a few seconds, and the next difference looked like a mistake in the new version.
+- A live demo says so when an answer already holds something from earlier in the recording that the visitor has not done. For
+  example, a list with a new item in it, when they only removed another one.
+
 ## 0.9.2
 
 ### Security
